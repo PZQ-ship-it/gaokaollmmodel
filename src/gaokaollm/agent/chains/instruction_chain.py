@@ -23,7 +23,7 @@ instruction_template = ChatPromptTemplate.from_messages(
             - **务必用中文回答！**"""
         ),
         (
-            'user',"""**务必用中文回答！**{user_input}"""
+            'user',"""{user_input}"""
         )
     ]
 )

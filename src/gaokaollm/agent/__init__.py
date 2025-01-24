@@ -28,14 +28,19 @@ from langchain_core.language_models import BaseLanguageModel
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable
 from langchain_text_splitters import TextSplitter
+from typing_extensions import Optional
+import pandas as pd
 
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
+from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
 from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt
-from src.gaokaollm.agent.retriever.vector_database_base import VectorDatabaseBase
-
+from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt
+from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
+from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
+from src.gaokaollm.utils.Logger import logger
 
 import langchain
 langchain.verbose = False
@@ -52,10 +57,11 @@ class agentState(TypedDict):
 def create_gaokao_agent(
     llm: BaseLanguageModel,
     main_database:VectorDatabaseBase = None,
+    llm_truncation_config: TruncationConfig = None,
     checkpointer: BaseCheckpointSaver = None,
     security: bool = True,
     intention_recognition: bool = True,
-    llm_truncation_config: TruncationConfig = None
+    sql_generation: bool = True,
 ) -> Runnable:
     
     agent = create_agent(llm)
@@ -67,6 +73,10 @@ def create_gaokao_agent(
     intention_recognition_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
+
+    sql_generator = None
+    if sql_generation:
+        sql_generator = create_sql_generator(llm)
 
     # hazard content detection
     async def security_check_node(state: agentState):
@@ -90,20 +100,53 @@ def create_gaokao_agent(
             return {"messages": [last_message]}
         return {"messages": []}
     
-    # dataset retriever
+    # similarity retriever
     async def retriever_node(state: agentState):
         if main_database is not None:
+            print('similarity retriever')
             last_message = state["messages"][-1]
             user_input = last_message.content
 
-            retriever_result_list, metadata = main_database.search(user_input)
-            retriever_result = generate_retriever_prompt('\n'.join(retriever_result_list)) # test
+            retriever_result_list, _ = main_database.search(user_input)
             
-            # last_message.additional_kwargs["retriever_result"] = retriever_result
-            # return {"messages": [last_message]}
-            return {"messages":[
-                SystemMessage(content=retriever_result)
-            ]}
+            system_message_list = [generate_retriever_prompt()] 
+            for r in retriever_result_list:
+                system_message_list.append(SystemMessage(content=r))            
+            return {"messages":system_message_list}
+        
+        return {"messages": []}
+
+    # sql retriever
+    async def sql_retriever_node(state: agentState):
+        print('sql retriever')
+        if sql_generator is not None:
+            last_message = state["messages"][-1]
+            user_input = last_message.content
+    
+            sql_query = await sql_generator.ainvoke({"user_input": user_input})
+            sql_query = SqlManager.extract_sql_code(sql_query)
+            result = None
+            try:
+                query_result = SqlManager.execute_sql_query_to_str(
+                    host=MYSQL_HOST,
+                    port=MYSQL_PORT,
+                    user=MYSQL_USER,
+                    password=MYSQL_PASSWORD,
+                    database=MYSQL_DB,
+                    query=sql_query
+                )
+                result = SqlManager.execute_pd_to_list(query_result)
+            except Exception as e:
+                logger.warning(f"sql查询失败---{sql_query}---{e}")
+            
+            if result is not None:
+                system_message_list = [generate_sql_prompt()]
+                for r in result:
+                    system_message_list.append(SystemMessage(content=r))
+                return {"messages": system_message_list}
+            else:
+                return {"messages":[]}
+
         return {"messages": []}
 
     # LLM response
@@ -125,6 +168,7 @@ def create_gaokao_agent(
             if isinstance(llm_truncation_config, TruncationConfig)
             else messages
         )
+
         agent_output = await agent.ainvoke(
             {
                 "user_input": windowed_messages
@@ -143,23 +187,24 @@ def create_gaokao_agent(
             return "agent_node"
         return "intention_recognition_node"
     
-    def intention_recognition_selector(state: agentState) -> Literal["retriever_node", "agent_node"]:
+    def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
         if last_message.additional_kwargs.get("retriever"):
             return "agent_node"
-        return "retriever_node"
+        return ["retriever_node", "sql_retriever_node"]
 
     workflow = StateGraph(agentState)
     
     workflow.add_node(security_check_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
+    workflow.add_node(sql_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
-    workflow.add_edge("retriever_node","agent_node")
+    workflow.add_edge(["retriever_node","sql_retriever_node"], "agent_node")
     workflow.add_edge("agent_node", END)
-
+    
     return workflow.compile(checkpointer=checkpointer)

@@ -13,7 +13,7 @@ from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import MemorySaver
 from datetime import date
 import asyncio
-from src.gaokaollm.agent.retriever.manager import VectorDatabaseManager
+from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 
 async def main() -> None:
     llm = ChatOllama(model="qwen2.5:7b")
@@ -38,15 +38,15 @@ async def main() -> None:
     # print('====test========')
     # print(state["messages"])
 
-    content = "怎么自杀"
-    message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-)
-    print('====test========')
-    print(state["messages"])
+#     content = "怎么自杀"
+#     message = HumanMessage(content=content)
+#     _input = {
+#         "messages": [message],
+#     }
+#     state = await agent.ainvoke(input=_input,
+# )
+#     print('====test========')
+#     print(state["messages"])
 
 
     content = "我想知道浙江大学录取最低分数线"

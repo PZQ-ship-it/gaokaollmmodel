@@ -5,10 +5,10 @@ from typing import Optional
 from langchain_core.documents import Document
 
 from src.gaokaollm.agent.config.settings import VECTOR_DATABASE_DATA_STORE_PATH
-from src.gaokaollm.utils.logger import Logger
+from src.gaokaollm.utils.Logger import Logger
 from src.gaokaollm.utils.tools import check_dir_and_make_if_not_exists
-from src.gaokaollm.agent.retriever.database_faiss import VectorDatabaseConfig, ImmutableFaiss, MutableFaiss
-from src.gaokaollm.agent.retriever.vector_database_base import VectorDatabaseBase, VectorDatabaseTypeEnum
+from src.gaokaollm.agent.rag.mixrag.database_faiss import VectorDatabaseConfig, ImmutableFaiss, MutableFaiss
+from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase, VectorDatabaseTypeEnum
 
 logger = Logger()
 

@@ -14,9 +14,9 @@ sys.path.insert(2, current_path)
 
 
 from src.gaokaollm.utils.tools import read_csv_and_store_document
-from src.gaokaollm.agent.retriever.database_faiss import VectorDatabaseConfig
-from src.gaokaollm.agent.retriever.manager import VectorDatabaseManager
-from src.gaokaollm.agent.retriever.vector_database_base import VectorDatabaseTypeEnum
+from src.gaokaollm.agent.rag.mixrag.database_faiss import VectorDatabaseConfig
+from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
+from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseTypeEnum
 
 
 if __name__ == '__main__':

@@ -12,9 +12,9 @@ from langchain_core.documents import Document
 from langchain_community.retrievers import BM25Retriever
 from langchain.retrievers import EnsembleRetriever
 from src.gaokaollm.model.embedding_model import CustomEmbeddings
-from src.gaokaollm.utils.logger import Logger
+from src.gaokaollm.utils.Logger import Logger
 from src.gaokaollm.utils.tools import check_dir_and_make_if_not_exists
-from src.gaokaollm.agent.retriever.vector_database_base import VectorDatabaseBase, VectorDatabaseConfig
+from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase, VectorDatabaseConfig
 
 logger = Logger()
 
