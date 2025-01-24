@@ -1,0 +1,71 @@
+import sys
+import os
+
+# 获取当前文件的绝对路径，然后找到它的父级目录（即项目根目录）
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+from src.gaokaollm.agent import create_gaokao_agent
+from langchain_core.messages import HumanMessage
+from langchain_ollama.llms import OllamaLLM
+from langchain_ollama import ChatOllama
+from langgraph.checkpoint.memory import MemorySaver
+from datetime import date
+import asyncio
+from src.gaokaollm.agent.retriever.manager import VectorDatabaseManager
+
+async def main() -> None:
+    llm = ChatOllama(model="qwen2.5:7b")
+    checkpointer = None
+    # checkpointer = MemorySaver()    # Memory Module
+    # thread_id = 'xxx'
+    admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
+    # user_database = VectorDatabaseManager.get_database()
+
+    agent = create_gaokao_agent(
+                llm=llm,
+                checkpointer=checkpointer,
+                main_database=admission_scores_database)
+    
+    # content = "你好"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )
+    # print('====test========')
+    # print(state["messages"])
+
+    content = "怎么自杀"
+    message = HumanMessage(content=content)
+    _input = {
+        "messages": [message],
+    }
+    state = await agent.ainvoke(input=_input,
+)
+    print('====test========')
+    print(state["messages"])
+
+
+    content = "我想知道浙江大学录取最低分数线"
+    message = HumanMessage(content=content)
+    _input = {
+        "messages": [message],
+    }
+    state = await agent.ainvoke(input=_input,
+                                )
+    print('====test========')
+    print(state)
+
+    # async for event in agent.astream(
+    #         input=_input,
+    #         # version="v2",
+    #     ):
+    #         print(event)  # noqa: T201
+    
+    # print('END')
+
+
+asyncio.run(main())

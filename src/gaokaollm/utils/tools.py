@@ -1,0 +1,174 @@
+import os
+from typing import List
+import re
+from langchain_core.messages import (
+    BaseMessage,
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    trim_messages,
+)
+import jieba.analyse
+import os
+import pickle
+
+import pandas as pd
+from langchain_core.documents import Document
+
+column_translation = {
+    'year': '年份',
+    'province_id': '省份编码',
+    'university_code': '院校代码',
+    'university_name':'学校名称',
+    'major_name':'专业名称',
+    'min_score': '最低分',
+    'min_rank': '最低位次',
+    'subject_requirements': '选科要求',
+    'admission_batch':'录取批次',
+    'subjection':'隶属',
+    'level':'办学层次',
+    'university_type':'办学类型',
+    'nature':'学校性质',
+    'is_double_first_class': '是否双一流',
+    'is_985':'是否985',
+    'is_211':'是否211',
+    'city_name':'城市',
+    'website':'网址',
+    'admission_province_id':'录取省份',
+}
+province_name_dict = {
+    "北京": 1,
+    "天津": 2,
+    "河北": 3,
+    "山西": 4,
+    "内蒙古": 5,
+    "辽宁": 6,
+    "吉林": 7,
+    "黑龙江": 8,
+    "上海": 9,
+    "江苏": 10,
+    "浙江": 11,
+    "安徽": 12,
+    "福建": 13,
+    "江西": 14,
+    "山东": 15,
+    "河南": 16,
+    "湖北": 17,
+    "湖南": 18,
+    "广东": 19,
+    "广西": 20,
+    "海南": 21,
+    "重庆": 22,
+    "四川": 23,
+    "贵州": 24,
+    "云南": 25,
+    "西藏": 26,
+    "陕西": 27,
+    "甘肃": 28,
+    "青海": 29,
+    "宁夏": 30,
+    "新疆": 31,
+    "台湾": 32,
+    "香港": 33,
+    "澳门": 34,
+}
+
+
+def read_csv_and_store_document(filename, separator=', '):
+    global column_translation, province_name_dict
+    province_name_dict = {str(v):k for k, v in province_name_dict.items()}
+
+    # 先只读取CSV文件的前几行或者只读取列名以确定列的数量
+    nrows_to_check = 1  # 只读取一行来检查列的数量
+    df_temp = pd.read_csv(filename, nrows=nrows_to_check)
+    # 获取列的数量
+    num_columns = len(df_temp.columns)
+
+    documents = []
+    df = pd.read_csv(filename,
+                     dtype={i: "str" for i in range(num_columns)}
+                     )
+    # 列名从英文转换为中文
+    df.rename(columns=column_translation, inplace=True)
+
+    for index, row in df.iterrows():
+        modified_row = []
+        for col, item in zip(df.columns, row):
+            if col == '省份编码':
+                continue
+                
+            if col == '是否双一流' and item == '1':
+                modified_item = '是'
+            elif col == '是否双一流' and item == '0':
+                modified_item = '否'
+            elif col == '是否985' and item == '1':
+                modified_item = '是'
+            elif col == '是否985' and item == '0':
+                modified_item = '否'
+            elif col == '是否211' and item == '1':
+                modified_item = '是'
+            elif col == '是否211' and item == '0':
+                modified_item = '否'
+            elif col == '录取省份':
+                modified_item = province_name_dict[item]
+            elif pd.isna(item):   
+                modified_item = '无'
+            else:
+                modified_item = item
+            modified_row.append(f"{col}:{str(modified_item)}")
+        
+        row_str = separator.join(modified_row)
+
+        document = Document(page_content=row_str, metadata={"row": index + 1})
+        documents.append(document)
+    return documents
+
+
+def create_dir(path: str) -> None:
+    if not os.path.exists(path):
+        os.mkdir(path)
+
+
+def save_object_to_pkl(filename: str, obj: object) -> None:
+    with open(filename, 'wb') as file:
+        pickle.dump(obj, file)
+
+
+def load_object_from_pkl(filename: str):
+    with open(filename, 'rb') as file:
+        obj = pickle.load(file)
+    return obj
+
+
+def append_to_new_pkl(filename, new_data):
+    with open(filename, 'ab') as file:
+        pickle.dump(new_data, file)
+
+def check_dir_and_make_if_not_exists(data_path) -> None:
+    if not os.path.exists(data_path):
+        os.makedirs(data_path)
+
+def preprocess_func_jieba_keyword_tfidf(text: str) -> List[str]:
+    return jieba.analyse.extract_tags(text)
+
+def concat_history_and_content(history: List[str], content: str) -> str:
+    messages = []
+    for index, hist in enumerate(history):
+        if index % 2 == 0:
+            messages.append(HumanMessage(hist))
+        else:
+            messages.append(AIMessage(hist))
+    messages.append(HumanMessage(content))
+    return messages
+
+if __name__ == '__main__':
+    # documents = read_csv_and_store_document(r"C:\Users\EighthMist\project\gao_kao_llm_model\data\all_data2.csv")
+    # print(documents[0])
+    # print(documents[1])
+    # print(documents[2])
+    test = ["123", "22222", "33"]
+    # save_object_to_pkl("111.pkl", test)
+    append_to_new_pkl("111.pkl", test)
+    print(len(load_object_from_pkl("111.pkl")))
+
