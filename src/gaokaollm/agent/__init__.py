@@ -125,6 +125,7 @@ def create_gaokao_agent(
     
             sql_query = await sql_generator.ainvoke({"user_input": user_input})
             sql_query = SqlManager.extract_sql_code(sql_query)
+            SqlManager.save_user_query_data(user_input, sql_query)
             result = None
             try:
                 query_result = SqlManager.execute_sql_query_to_str(

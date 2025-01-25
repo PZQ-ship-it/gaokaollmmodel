@@ -5,8 +5,8 @@ import requests
 url = 'http://127.0.0.1:5002/llm/askAgent'
 # data = {'content': '我叫什么名字？', 'history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
 
-data = {'content': '清华大学2021年的录取分数线是多少？', 'history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
-
+# data = {'content': '清华大学2021年的录取分数线是多少？', 'history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
+data = {'content': '浙江大学的录取分数线是多少？','history':[]}
 
 response = requests.post(url, json=data)
 print(response.text)

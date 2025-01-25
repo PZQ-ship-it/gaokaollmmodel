@@ -1,6 +1,10 @@
 import re
 import pandas as pd
 import pymysql
+import os, csv
+from datetime import datetime
+import threading
+from src.gaokaollm.agent.config.settings import TRACKING_FILE_PATH
 
 class SqlManager:
 
@@ -48,6 +52,21 @@ class SqlManager:
         # 通过列名动态生成列表
         df_list = [','.join([f"{column_en_zh_mapping[col]}:{row[col]}" for col in df.columns]) for _, row in df.iterrows()]
         return df_list
+
+    @staticmethod
+    def save_user_query_data(question, sql) -> None:
+        def exec_task():
+            date: str = str(datetime.now().date()).replace('-', '').replace("\n", "")
+            filename = f"user_query_data_{date}.csv"
+
+            user_query_data_dir = os.path.join(TRACKING_FILE_PATH, 'user_query_data')
+            os.makedirs(user_query_data_dir, exist_ok=True)
+            # 打开 CSV 文件并设置为追加模式 ('a')
+            with open(os.path.join(user_query_data_dir, filename), mode='a', newline='', encoding='utf-8') as file:
+                writer = csv.writer(file)
+                # print(question)
+                writer.writerow([question, sql])
+        threading.Thread(target=exec_task).start()
 
 
 column_en_zh_mapping = {
