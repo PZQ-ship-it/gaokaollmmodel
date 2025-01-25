@@ -106,7 +106,6 @@ def create_gaokao_agent(
     # similarity retriever
     async def retriever_node(state: agentState):
         if main_database is not None:
-            print('similarity retriever')
             last_message = state["messages"][-1]
             user_input = last_message.content
 
@@ -121,7 +120,6 @@ def create_gaokao_agent(
 
     # sql retriever
     async def sql_retriever_node(state: agentState):
-        print('sql retriever')
         if sql_generator is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
