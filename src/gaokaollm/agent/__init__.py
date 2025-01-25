@@ -51,7 +51,8 @@ class agentState(TypedDict):
     # Messages have the type "list". The `add_messages` function
     # in the annotation defines how this state key should be updated
     # (in this case, it appends messages to the list, rather than overwriting them)
-    messages: Annotated[list, add_messages]
+    messages: Annotated[list, add_messages]     # message list
+    user_input: str                             # user question
 
 
 def create_gaokao_agent(
@@ -80,14 +81,16 @@ def create_gaokao_agent(
 
     # hazard content detection
     async def security_check_node(state: agentState):
+        last_message = state["messages"][-1]
+        user_input = last_message.content
         if safety_classifier is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
             safety_res = await safety_classifier.ainvoke({"user_input": user_input})
             if "危险" in safety_res:
                 last_message.additional_kwargs["safety"] = "存在隐藏风险"
-                return {"messages": [last_message]}
-        return {"messages": []}
+                return {"messages": [last_message], "user_input":user_input}
+        return {"messages": [], "user_input":user_input}
 
     # intention_recognition，目前只判断是不是和高考内容相关
     async def intention_recognition_node(state: agentState):
@@ -109,7 +112,7 @@ def create_gaokao_agent(
 
             retriever_result_list, _ = main_database.search(user_input)
             
-            system_message_list = [generate_retriever_prompt()] 
+            system_message_list = [SystemMessage(content=generate_retriever_prompt())] 
             for r in retriever_result_list:
                 system_message_list.append(SystemMessage(content=r))            
             return {"messages":system_message_list}
@@ -141,8 +144,8 @@ def create_gaokao_agent(
                 logger.warning(f"sql查询失败---{sql_query}---{e}")
             
             if result is not None:
-                system_message_list = [generate_sql_prompt()]
-                for r in result:
+                system_message_list = [SystemMessage(content=generate_sql_prompt(user_input))]
+                for r in result[:20]:
                     system_message_list.append(SystemMessage(content=r))
                 return {"messages": system_message_list}
             else:
@@ -163,6 +166,8 @@ def create_gaokao_agent(
             )
             messages.append(hint_message)
 
+        messages.append(HumanMessage(content=state["user_input"]))
+        
         # trunction
         windowed_messages = (
             trim_messages(messages, **asdict(llm_truncation_config))
@@ -192,20 +197,22 @@ def create_gaokao_agent(
         last_message = state["messages"][-1]
         if last_message.additional_kwargs.get("retriever"):
             return "agent_node"
-        return ["retriever_node", "sql_retriever_node"]
+        # return ["retriever_node", "sql_retriever_node"]
+        return "retriever_node"
 
     workflow = StateGraph(agentState)
     
     workflow.add_node(security_check_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
-    workflow.add_node(sql_retriever_node)
+    # workflow.add_node(sql_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
-    workflow.add_edge(["retriever_node","sql_retriever_node"], "agent_node")
+    # workflow.add_edge(["retriever_node","sql_retriever_node"], "agent_node")
+    workflow.add_edge("retriever_node", "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

@@ -3,8 +3,8 @@ def generate_retriever_prompt():
     prompt = f"如果补充信息与用户问题无关,请忽略!以下是一些补充信息,可能帮助你回答用户的问题:\n"
     return prompt
 
-def generate_sql_prompt():
-    prompt = "以下是你根据用户问题，从数据库中检索到的数据:\n"
+def generate_sql_prompt(user_input):
+    prompt = f"以下是根据用户问题:**{user_input}**，从数据库中检索到的数据,可能帮助你回答用户的问题:\n"
     return prompt
 
 def generate_safety_prompt():
