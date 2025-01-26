@@ -105,4 +105,5 @@ async def ask_agent():
     }
     # 调用异步函数
     state = await agent.ainvoke(input=_input)
+
     return state["messages"][-1].content

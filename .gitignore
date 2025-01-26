@@ -35,5 +35,6 @@ bge-m3/*
 vectorDatabase/*
 log/*
 tests/log/*
+tests/track_data/*
 track_data/*
 data/*
