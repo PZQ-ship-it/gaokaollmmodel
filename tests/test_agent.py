@@ -49,7 +49,8 @@ async def main() -> None:
 #     print(state["messages"])
 
 
-    content = "我想知道浙江大学录取最低分数线"
+    # content = "我想知道浙江大学录取最低分数线"
+    content = "我的分数是661，参加高考的年份是2021，录取省份是湖南省，选科是物理、化学、生物，我的偏好是经济金融类专业，请给出志愿填报建议"
     message = HumanMessage(content=content)
     _input = {
         "messages": [message],

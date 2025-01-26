@@ -33,3 +33,25 @@ def create_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable."""
     return intention_recognition_template | llm | StrOutputParser()
 
+# intent detection for detailed topics
+detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", """你是一个擅长分析文本内容的专家,能够敏锐地识别出一段文字是否与高考选学校专业填志愿相关。**务必用中文回答！**"""
+        ),
+        (
+            "user", """## 任务描述：
+            你将帮助检测用户输入是否与**高考选专业填志愿**相关。与**高考选学校专业填志愿**相关的问题类型包括：
+            1. 用户提供了具体的高考分数和录取省份，并希望根据这些信息推荐适合的院校和专业。
+
+            如果用户输入满足“提供了具体的高考分数和录取省份”，输出**是**;如果没有，则输出**否**。不用输出其他内容。
+
+            ## 用户输入:
+            {user_input}"""
+        )
+    ]
+)
+
+def create_detailed_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return detailed_intention_recognition_template | llm | StrOutputParser()

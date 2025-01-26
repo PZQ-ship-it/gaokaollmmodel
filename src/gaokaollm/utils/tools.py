@@ -1,4 +1,4 @@
-import os
+import os,sys
 from typing import List
 import re
 from langchain_core.messages import (
@@ -161,6 +161,28 @@ def concat_history_and_content(history: List[str], content: str) -> str:
             messages.append(AIMessage(hist))
     messages.append(HumanMessage(content))
     return messages
+
+def save_class_help_to_log(class_obj):
+    # 获取类名
+    class_name = class_obj.__class__.__name__ if not isinstance(class_obj, type) else class_obj.__name__
+    # 定义日志文件路径
+    log_file_path = f'{class_name}_help.log'
+    
+    # 打开日志文件并重定向标准输出到该文件（追加模式）
+    with open(log_file_path, 'a', encoding='utf-8') as log_file:
+        # 保存当前的标准输出
+        original_stdout = sys.stdout
+        try:
+            # 重定向标准输出到日志文件
+            sys.stdout = log_file
+            # 调用 help() 函数
+            help(class_obj)
+        finally:
+            # 恢复标准输出
+            sys.stdout = original_stdout
+
+    print(f"帮助文档已保存到 {log_file_path}")
+
 
 if __name__ == '__main__':
     # documents = read_csv_and_store_document(r"C:\Users\EighthMist\project\gao_kao_llm_model\data\all_data2.csv")

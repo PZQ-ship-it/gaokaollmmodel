@@ -34,10 +34,10 @@ import pandas as pd
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 from src.gaokaollm.utils.Logger import logger
@@ -56,7 +56,7 @@ class agentState(TypedDict):
 
 def create_gaokao_agent(
     llm: BaseLanguageModel,
-    main_database:VectorDatabaseBase = None,
+    main_database: VectorDatabaseBase = None,
     llm_truncation_config: TruncationConfig = None,
     checkpointer: BaseCheckpointSaver = None,
     security: bool = True,
@@ -73,6 +73,7 @@ def create_gaokao_agent(
     intention_recognition_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
+        detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
 
     sql_generator = None
     if sql_generation:
@@ -89,7 +90,7 @@ def create_gaokao_agent(
                 return {"messages": [last_message]}
         return {"messages": []}
 
-    # intention_recognition，目前只判断是不是和高考内容相关
+    # intention_recognition
     async def intention_recognition_node(state: agentState):
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
@@ -97,6 +98,14 @@ def create_gaokao_agent(
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
             if "否" in intention_res:
                 last_message.additional_kwargs["retriever"] = "不需要检索"
+            elif "是" in intention_res:
+                # 进一步识别是否是高考选学校专业填志愿相关的话题
+                detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
+                print(detailed_intention_res)
+                if "是" in detailed_intention_res:
+                    last_message.additional_kwargs["retriever"] = "需要专门检索"
+                else:
+                    last_message.additional_kwargs["retriever"] = "需要普通检索"
             return {"messages": [last_message]}
         return {"messages": []}
     
@@ -110,6 +119,22 @@ def create_gaokao_agent(
             retriever_result_list, _ = main_database.search(user_input)
             
             system_message_list = [generate_retriever_prompt()] 
+            for r in retriever_result_list:
+                system_message_list.append(SystemMessage(content=r))            
+            return {"messages":system_message_list}
+        
+        return {"messages": []}
+
+    # designed retriever for specific topics
+    async def designed_retriever_node(state: agentState):
+        if main_database is not None:
+            print('designed retriever')
+            last_message = state["messages"][-1]
+            user_input = last_message.content
+
+            retriever_result_list, _ = main_database.search(user_input)
+            
+            system_message_list = [generate_designed_retriever_prompt()] 
             for r in retriever_result_list:
                 system_message_list.append(SystemMessage(content=r))            
             return {"messages":system_message_list}
@@ -190,22 +215,28 @@ def create_gaokao_agent(
     
     def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
-        if last_message.additional_kwargs.get("retriever"):
+        retriever_type = last_message.additional_kwargs.get("retriever")
+        print(retriever_type)
+        if retriever_type == "不需要检索":
             return "agent_node"
-        return ["retriever_node", "sql_retriever_node"]
+        elif retriever_type == "需要专门检索":
+            return ["designed_retriever_node","sql_retriever_node"]
+        else:
+            return ["retriever_node", "sql_retriever_node"]
 
     workflow = StateGraph(agentState)
     
     workflow.add_node(security_check_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
+    workflow.add_node(designed_retriever_node)
     workflow.add_node(sql_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
-    workflow.add_edge(["retriever_node","sql_retriever_node"], "agent_node")
+    workflow.add_edge(["retriever_node","sql_retriever_node", "designed_retriever_node"], "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

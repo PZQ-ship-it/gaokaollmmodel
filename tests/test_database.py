@@ -6,27 +6,43 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(current_dir)
 # 将父目录添加到模块搜索路径中
 sys.path.insert(0, parent_dir)
+import psycopg2
+import json
 
-# 现在可以使用 from model.embedding_model import CustomEmbeddings
-# from model.embedding_model import CustomEmbeddings
+from src.gaokaollm.model.embedding_model import CustomEmbeddings
+from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 
-import numpy as np
-# from vector.database_langchain import DatabaseManager, DatabaseConfig, Database
-from src.gaokaollm.utils.tools import read_csv_and_store_document
+
+def test_query():
+    # 数据库连接信息
+    dbname = "gaokaodb"
+    user = "postgres"
+    password = "AIIA2024!"
+    host = "localhost"
+
+    # 创建 DatabaseManager 实例
+    db_manager = DatabaseManager(dbname, user, password, host)
+
+    # 测试查询
+    year = 2022
+    province = 1  # 假设 1 是某个省份的 ID
+    score = 600
+    query_text = "对计算机和半导体感兴趣"
+
+    # 执行带过滤条件的查询
+    results = db_manager.search_with_filters(year, province, score, query_text, top_k=10)
+    print("带过滤条件的查询结果:")
+    for result in results:
+        print(result)
+
+    # 执行普通查询
+    results = db_manager.search(f"分数600，录取省份为北京市，年份为2022{query_text}", top_k=10)
+    print("普通查询结果:")
+    for result in results:
+        print(result)
+
+    # 关闭数据库连接
+    db_manager.close()
 
 if __name__ == '__main__':
-    dim = 1024
-    data_list = read_csv_and_store_document(r'/home/ubuntu/code/gaokaollmmodel/data/admission_scores_data.csv')
-    
-    print(len(data_list))
-
-    # database_config = DatabaseConfig(
-    #     text_information_list=data_list,
-    #     vector_size= dim,
-    # )
-    # DatabaseManager.create_database("test", database_config)
-    # database_test: Database = DatabaseManager.get_database("test")
-    # res_dict = database_test.customSearch("你好", 5)
-
-    # print(res_dict)
-
+    test_query()

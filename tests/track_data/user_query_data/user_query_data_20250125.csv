@@ -1,0 +1,25 @@
+我想知道浙江大学录取最低分数线,"SELECT c.major_name, a.min_score 
+FROM admission_scores a 
+JOIN universities u ON a.university_code = u.university_code 
+JOIN college_major c ON a.major_id = c.major_id 
+WHERE u.university_name = '浙江大学' AND a.year = 2023;"
+我想知道浙江大学录取最低分数线,"SELECT c.major_name, a.min_score 
+FROM admission_scores a 
+JOIN universities u ON a.university_code = u.university_code 
+JOIN college_major c ON a.major_id = c.major_id 
+WHERE a.year = 2023 AND u.university_name LIKE '%浙江大学%';"
+我想知道浙江大学录取最低分数线,"SELECT c.major_name, a.min_score 
+FROM admission_scores a 
+JOIN universities u ON a.university_code = u.university_code 
+JOIN college_major c ON a.major_id = c.major_id 
+WHERE u.university_name = '浙江大学';"
+我的分数是661，参加高考的年份是2021，录取省份是湖南省，选科是物理、化学、生物，我的偏好是经济金融类专业，请给出志愿填报建议,"SELECT u.university_name, c.major_name, a.min_score 
+FROM admission_scores a 
+JOIN universities u ON a.university_code = u.university_code 
+JOIN college_major c ON a.major_id = c.major_id 
+JOIN cities ci ON u.city_id = ci.city_id 
+JOIN provinces p ON ci.province_id = p.province_id 
+WHERE a.year = 2021 AND a.admission_province_id = (SELECT province_id FROM provinces WHERE province_name = '湖南') 
+AND a.subject_requirements LIKE '%物理%' AND a.subject_requirements LIKE '%化学%' AND a.subject_requirements LIKE '%生物%' 
+AND c.major_name LIKE '%经济金融%'
+ORDER BY a.min_score;"

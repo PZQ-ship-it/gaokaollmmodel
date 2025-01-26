@@ -30,3 +30,4 @@ instruction_template = ChatPromptTemplate.from_messages(
 # llm answer user question
 def create_agent(llm: BaseLanguageModel):
     return instruction_template | llm | StrOutputParser()
+
