@@ -33,7 +33,6 @@ def create_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable."""
     return intention_recognition_template | llm | StrOutputParser()
 
-# intent detection for detailed topics
 detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
     [
         (
@@ -41,10 +40,10 @@ detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
         ),
         (
             "user", """## 任务描述：
-            你将帮助检测用户输入是否与**高考选专业填志愿**相关。与**高考选学校专业填志愿**相关的问题类型包括：
-            1. 用户提供了具体的高考分数和录取省份，并希望根据这些信息推荐适合的院校和专业。
+            你将帮助检测用户输入是否与**填志愿、选学校、选专业**相关。与**填志愿、选学校、选专业**相关的问题类型包括：
+            1. 要求模型给出填志愿、选学校、选专业一类的结果。
 
-            如果用户输入满足“提供了具体的高考分数和录取省份”，输出**是**;如果没有，则输出**否**。不用输出其他内容。
+            如果用户输入满足“要求模型给出填志愿、选学校、选专业一类的结果”，输出**是**;如果没有，则输出**否**。不用输出其他内容。
 
             ## 用户输入:
             {user_input}"""
@@ -52,6 +51,49 @@ detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
     ]
 )
 
+
 def create_detailed_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
     return detailed_intention_recognition_template | llm | StrOutputParser()
+
+# 新增的 Template 2
+detailed_intention_recognition_with_fields_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """你是一个专业的高考志愿填报分析专家，需要精准识别用户是否提供了完整的必要信息。**必须用中文回答！**
+
+            ## 识别规则：
+            1. 使用正则表达式检测以下三个核心字段：
+            - 分数检测：匹配包含数字的分数/成绩描述（如：考了620分/成绩是585）
+            - 省份检测：匹配省级行政区名称（如：北京/江苏省/在湖南考试）
+            - 选科检测：匹配科目组合（如：物化生/史地政/物理+化学）
+
+            2. 字段提取优先级：
+            分数格式：r'([数\\|考\\|成绩][^\\d]{{0,5}}(\\d{{2,3}})分?|\\d{{3}}[+分]?)'
+            省份格式：r'(北京|天津|...所有省份列表...|新高考省份)'
+            选科格式：r'(物\\|化\\|生\\|史\\|地\\|政)(\\+?(物\\|化\\|生\\|史\\|地\\|政)){{2}}'
+
+            3. 容错处理：
+            - 接受中英文标点
+            - 接受字段乱序
+            - 接受口语化表达（如："我选了物化生"/"考了620左右"）
+            - 接受非结构化文本中的信息"""
+        ),
+        (
+            "user", 
+            """## 当前用户输入：
+            {user_input}
+
+            ## 你的判断：
+            请严格按照以下格式响应：
+            ✅ 如果同时检测到 [分数]、[省份]、[选科] → "是"
+            ❌ 否则 → "否，缺少[字段1],[字段2],..."（按"分数、省份、选科"顺序列出缺失项）"""
+        )
+    ]
+)
+
+
+def create_detailed_intention_recognition_with_fields_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return detailed_intention_recognition_with_fields_template | llm | StrOutputParser()

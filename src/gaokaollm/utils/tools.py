@@ -37,6 +37,29 @@ column_translation = {
     'website':'网址',
     'admission_province_id':'录取省份',
 }
+
+postgres_column_translation = {
+    'year': '年份',
+    'province_id': '省份编码',
+    'university_code': '院校代码',
+    'university_name': '学校名称',
+    'major_name': '专业名称',
+    'min_score': '最低分',
+    'min_rank': '最低位次',
+    'subject_requirements': '选科要求',
+    'admission_batch': '录取批次',
+    'subjection': '隶属',
+    'level': '办学层次',
+    'university_type': '办学类型',
+    'nature': '学校性质',
+    'double_first_class': '是否双一流',
+    'college985': '是否985',
+    'college211': '是否211',
+    'city_name': '城市',
+    'website': '网址',
+    'admission_province_id': '录取省份',
+}
+
 province_name_dict = {
     "北京": 1,
     "天津": 2,

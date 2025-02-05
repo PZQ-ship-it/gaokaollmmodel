@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from datetime import date  # noqa: TCH003
 from typing import TYPE_CHECKING, Callable, Literal
 from uuid import uuid4
-
+import re
 from langchain_core.messages import (
     BaseMessage,
     AIMessage,
@@ -32,15 +32,17 @@ from typing_extensions import Optional
 import pandas as pd
 
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
-from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER
+from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_detailed_intention_recognition_with_fields_classifier
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt
+from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 from src.gaokaollm.utils.Logger import logger
+from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 
 import langchain
 langchain.verbose = False
@@ -63,6 +65,7 @@ def create_gaokao_agent(
     security: bool = True,
     intention_recognition: bool = True,
     sql_generation: bool = True,
+    filter_generation: bool = True
 ) -> Runnable:
     
     agent = create_agent(llm)
@@ -72,14 +75,20 @@ def create_gaokao_agent(
         safety_classifier = create_safety_classifier(llm)
 
     intention_recognition_classifier = None
+    detailed_intention_recognition_classifier = None
+    detailed_intention_recognition_with_fields_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
+        detailed_intention_recognition_with_fields_classifier = create_detailed_intention_recognition_with_fields_classifier(llm)
 
     sql_generator = None
     if sql_generation:
         sql_generator = create_sql_generator(llm)
 
+    filter_generator = None
+    if filter_generation:
+        filter_generator = create_filter_generator(llm)
     # hazard content detection
     async def security_check_node(state: agentState):
         last_message = state["messages"][-1]
@@ -105,13 +114,44 @@ def create_gaokao_agent(
                 # 进一步识别是否是高考选学校专业填志愿相关的话题
                 detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
                 print(detailed_intention_res)
-                if "是" in detailed_intention_res:
-                    last_message.additional_kwargs["retriever"] = "需要专门检索"
-                else:
+                if "否" in detailed_intention_res:
                     last_message.additional_kwargs["retriever"] = "需要普通检索"
+                elif "是" in detailed_intention_res:
+                    all_user_inputs = get_all_user_inputs(state["messages"])
+                    detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
+                    print(detailed_intention_with_fields_res)
+                    if "否" in detailed_intention_with_fields_res:
+                        last_message.additional_kwargs["retriever"] = "不需要检索"
+                        last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
+                    elif "是"in detailed_intention_with_fields_res:
+                        last_message.additional_kwargs["retriever"] = "需要专门检索"
             return {"messages": [last_message]}
         return {"messages": []}
     
+    def get_all_user_inputs(messages):
+        user_inputs = []
+        for message in messages:
+            if isinstance(message, HumanMessage):
+                user_inputs.append(message.content)
+        return " ".join(user_inputs)
+    
+    def extract_province_score_and_query_text(all_user_inputs):
+        # 使用正则表达式提取省份和分数
+        province_pattern = re.compile(r'省份[:：]?\s*(\d+)')
+        score_pattern = re.compile(r'分数[:：]?\s*(\d+)')
+
+        province_match = province_pattern.search(all_user_inputs)
+        score_match = score_pattern.search(all_user_inputs)
+
+        province = int(province_match.group(1)) if province_match else None
+        score = int(score_match.group(1)) if score_match else None
+
+        # 移除省份和分数信息，生成摘要
+        query_text = re.sub(province_pattern, '', all_user_inputs)
+        query_text = re.sub(score_pattern, '', query_text)
+        query_text = query_text.strip()
+
+        return province, score, query_text
     # similarity retriever
     async def retriever_node(state: agentState):
         if main_database is not None:
@@ -129,18 +169,29 @@ def create_gaokao_agent(
 
     # designed retriever for specific topics
     async def designed_retriever_node(state: agentState):
-        if main_database is not None:
+        if filter_generator is not None:
             print('designed retriever')
-            last_message = state["messages"][-1]
-            user_input = last_message.content
-
-            retriever_result_list, _ = main_database.search(user_input)
-            
+            dbname = POSTGRES_DB
+            user = POSTGRES_USER
+            password = POSTGRES_PASSWORD
+            host = POSTGRES_HOST
+            db_manager = DatabaseManager(dbname, user, password, host)
+            all_user_inputs = get_all_user_inputs(state["messages"])
+            filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+            print("filter_result:", filter_result)   
+            province, score, query_text = extract_province_score_and_query_text(filter_result)
+            year = 2021
+            retriever_result_list = db_manager.search_with_filters(year, province,score, query_text , top_k=10)
+            print(retriever_result_list)
             system_message_list = [generate_designed_retriever_prompt()] 
-            for r in retriever_result_list:
-                system_message_list.append(SystemMessage(content=r))            
+            if retriever_result_list is not None:
+                for r in retriever_result_list:
+                    system_message_list.append(SystemMessage(content=r))  
+                # 关闭数据库连接
+            else:
+                return {"messages": []}
+            db_manager.close()          
             return {"messages":system_message_list}
-        
         return {"messages": []}
 
     # sql retriever
@@ -188,7 +239,13 @@ def create_gaokao_agent(
                 content=generate_safety_prompt()
             )
             messages.append(hint_message)
-
+               # hint message will disappear in the next round of conversation
+        if (isinstance(last_message, HumanMessage)
+            and last_message.additional_kwargs.get("info") is not None):
+            hint_message = SystemMessage(
+                content="当前情况是" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
+            )
+            messages.append(hint_message)
         messages.append(HumanMessage(content=state["user_input"]))
         
         # trunction
@@ -222,20 +279,28 @@ def create_gaokao_agent(
         print(retriever_type)
         if retriever_type == "不需要检索":
             return "agent_node"
-        return ["retriever_node", "sql_retriever_node"]
+        elif retriever_type ==  "需要普通检索":
+            return ["retriever_node", "sql_retriever_node"]
+        elif retriever_type ==  "需要专门检索":
+            return ["designed_retriever_node"]
+        else:
+            # 如果没有匹配的类型，返回默认节点
+            return "agent_node"
 
     workflow = StateGraph(agentState)
     
     workflow.add_node(security_check_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
+    workflow.add_node(designed_retriever_node)
     workflow.add_node(sql_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
-    workflow.add_edge(["retriever_node","sql_retriever_node"], "agent_node")
+
+    workflow.add_edge(["retriever_node","sql_retriever_node","designed_retriever_node"], "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

@@ -12,3 +12,8 @@ MYSQL_PASSWORD = "gaokaollmmodel2024!"
 MYSQL_DB = "gaokao_llm"
 OLLAMA_API_URL = "http://localhost:11434"
 TRACKING_FILE_PATH = "track_data"
+
+POSTGRES_HOST = "localhost"
+POSTGRES_USER = "postgres"
+POSTGRES_PASSWORD = "AIIA2024!"
+POSTGRES_DB = "gaokaodb"

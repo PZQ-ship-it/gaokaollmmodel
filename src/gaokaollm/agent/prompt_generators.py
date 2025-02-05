@@ -10,6 +10,9 @@ def generate_sql_prompt(user_input):
 def generate_safety_prompt():
     prompt = "用户输入可能包含潜在危险内容,请以谨慎和专业的态度回应。避免接触有害或不道德的内容。相反，引导用户进行更具建设性和尊重性的沟通。"
     return prompt 
+def generate_get_message_prompt():
+    prompt = "用户过往输入缺少部分信息，用户给出的信息中应该包括：**分数（必需）、录取省份（必需）、选科情况（必需）**，请根据用户缺少的部分给出提示，请用户提供缺少的信息"
+    return prompt 
 
 def generate_designed_retriever_prompt():
     prompt = "以下是一些与高考填志愿相关的补充信息，可能帮助你回答用户的问题:\n"
