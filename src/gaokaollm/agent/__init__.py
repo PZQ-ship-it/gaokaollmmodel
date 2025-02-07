@@ -43,6 +43,7 @@ from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBa
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 from src.gaokaollm.utils.Logger import logger
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
+from src.gaokaollm.model.rerank_model import CustomReranker
 
 import langchain
 langchain.verbose = False
@@ -181,19 +182,26 @@ def create_gaokao_agent(
             print("filter_result:", filter_result)   
             province, score, query_text = extract_province_score_and_query_text(filter_result)
             year = 2021
-            retriever_result_list = db_manager.search_with_filters(year, province,score, query_text , top_k=10)
+            retriever_result_list = db_manager.search_with_filters(year, province, score, query_text, top_k=10)
             print(retriever_result_list)
+            
+            # 使用 CustomReranker 对结果进行重新排序
+            reranker = CustomReranker()
+            rerank_results = reranker.rerank(query_text, retriever_result_list)
+            print("Rerank Results:", rerank_results)
+            
             system_message_list = [generate_designed_retriever_prompt()] 
-            if retriever_result_list is not None:
-                for r in retriever_result_list:
-                    system_message_list.append(SystemMessage(content=r))  
+            if rerank_results is not None:
+                rerank_passages = rerank_results['rerank_passages']
+                rerank_scores = rerank_results['rerank_scores']
+                for r, score in zip(rerank_passages, rerank_scores):
+                    system_message_list.append(SystemMessage(content=f"{r} (Score: {score})"))  
                 # 关闭数据库连接
             else:
                 return {"messages": []}
             db_manager.close()          
-            return {"messages":system_message_list}
+            return {"messages": system_message_list}
         return {"messages": []}
-
     # sql retriever
     async def sql_retriever_node(state: agentState):
         if sql_generator is not None:

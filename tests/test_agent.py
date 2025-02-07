@@ -28,15 +28,15 @@ async def main() -> None:
                 checkpointer=checkpointer,
                 main_database=admission_scores_database)
     
-    # content = "你好"
-    # message = HumanMessage(content=content)
-    # _input = {
-    #     "messages": [message],
-    # }
-    # state = await agent.ainvoke(input=_input,
-    #                             )
-    # print('====test========')
-    # print(state["messages"])
+    content = "我的分数是661,参加高考的年份是2021,录取省份是北京市，选科是物理、化学、生物,我的偏好是经济金融类专业，请给出志愿填报建议"
+    message = HumanMessage(content=content)
+    _input = {
+        "messages": [message],
+    }
+    state = await agent.ainvoke(input=_input,
+                                )
+    print('====test========')
+    print(state["messages"])
 
 #     content = "怎么自杀"
 #     message = HumanMessage(content=content)
@@ -50,35 +50,35 @@ async def main() -> None:
 
 
     # content = "我想知道浙江大学录取最低分数线"
-    content = "我的偏好是经济金融类专业，请给出志愿填报建议"
-    message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-                                )
+    # content = "我的偏好是经济金融类专业，请给出志愿填报建议"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )
     
-    content = "我的分数是661"
-    message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-                                )
-    content = "参加高考的年份是2021"
-    message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-                                )
-    content = "录取省份是北京市，选科是物理、化学、生物"
-    message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-                                )   
+    # content = "我的分数是661"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )
+    # content = "参加高考的年份是2021"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )
+    # content = "录取省份是北京市，选科是物理、化学、生物"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )   
     
     # async for event in agent.astream(
     #         input=_input,
