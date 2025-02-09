@@ -12,9 +12,14 @@ class CustomReranker:
         scores = self.model.compute_score(sentence_pairs)
         return scores
 
-    def rerank(self, query: str, passages: list[str]) -> list[tuple[str, float]]:
+    def rerank(self, query: str, passages: list[str], top_k: int = 10) -> list[tuple[str, float]]:
         rerank_results = self.model.rerank(query, passages)
-        return rerank_results
+        # 假设 rerank_results 是一个字典，包含 'rerank_passages' 和 'rerank_scores' 两个键
+        rerank_passages = rerank_results['rerank_passages']
+        rerank_scores = rerank_results['rerank_scores']
+        # 将 rerank_passages 和 rerank_scores 组合成一个列表，并只返回前 top_k 个结果
+        combined_results = list(zip(rerank_passages, rerank_scores))
+        return combined_results[:top_k]
 
 if __name__ == '__main__':
     reranker = CustomReranker()
@@ -27,5 +32,5 @@ if __name__ == '__main__':
     print("Scores:", scores)
     
     # Method 1: Rerank passages
-    rerank_results = reranker.rerank(query, passages)
+    rerank_results = reranker.rerank(query, passages, top_k=1)
     print("Rerank Results:", rerank_results)

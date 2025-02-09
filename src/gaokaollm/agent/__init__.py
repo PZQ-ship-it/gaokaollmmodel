@@ -38,10 +38,11 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 from src.gaokaollm.utils.Logger import logger
+from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 
@@ -129,30 +130,8 @@ def create_gaokao_agent(
             return {"messages": [last_message]}
         return {"messages": []}
     
-    def get_all_user_inputs(messages):
-        user_inputs = []
-        for message in messages:
-            if isinstance(message, HumanMessage):
-                user_inputs.append(message.content)
-        return " ".join(user_inputs)
-    
-    def extract_province_score_and_query_text(all_user_inputs):
-        # 使用正则表达式提取省份和分数
-        province_pattern = re.compile(r'省份[:：]?\s*(\d+)')
-        score_pattern = re.compile(r'分数[:：]?\s*(\d+)')
 
-        province_match = province_pattern.search(all_user_inputs)
-        score_match = score_pattern.search(all_user_inputs)
 
-        province = int(province_match.group(1)) if province_match else None
-        score = int(score_match.group(1)) if score_match else None
-
-        # 移除省份和分数信息，生成摘要
-        query_text = re.sub(province_pattern, '', all_user_inputs)
-        query_text = re.sub(score_pattern, '', query_text)
-        query_text = query_text.strip()
-
-        return province, score, query_text
     # similarity retriever
     async def retriever_node(state: agentState):
         if main_database is not None:
@@ -168,8 +147,15 @@ def create_gaokao_agent(
         
         return {"messages": []}
 
-    # designed retriever for specific topics
     async def designed_retriever_node(state: agentState):
+        """
+        Step-by-step plan (pseudocode):
+        1. Keep the existing logic for filter_result, retrieving data, etc.
+        2. After obtaining rerank_dict, create a single dictionary with keys ["可冲击", "较稳妥", "可保底"].
+        3. For each segment, append only the major info (removing score).
+        4. Convert this dictionary to a JSON-like or list structure, then embed it into one SystemMessage.
+        5. Return this single SystemMessage in the result list.
+        """
         if filter_generator is not None:
             print('designed retriever')
             dbname = POSTGRES_DB
@@ -179,28 +165,42 @@ def create_gaokao_agent(
             db_manager = DatabaseManager(dbname, user, password, host)
             all_user_inputs = get_all_user_inputs(state["messages"])
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-            print("filter_result:", filter_result)   
-            province, score, query_text = extract_province_score_and_query_text(filter_result)
-            year = 2021
-            retriever_result_list = db_manager.search_with_filters(year, province, score, query_text, top_k=10)
-            print(retriever_result_list)
-            
-            # 使用 CustomReranker 对结果进行重新排序
+            print("filter_result:", filter_result)
+    
+            score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            print("subjects:", subjects)
+            print(score, province, subjects, query_text_list)
+    
+            year = 2024
+            retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=10)
+            print("search_with_filters result:", retriever_dict)
+
+            query_text = " ".join([text for text, _ in query_text_list])
             reranker = CustomReranker()
-            rerank_results = reranker.rerank(query_text, retriever_result_list)
-            print("Rerank Results:", rerank_results)
-            
-            system_message_list = [generate_designed_retriever_prompt()] 
-            if rerank_results is not None:
-                rerank_passages = rerank_results['rerank_passages']
-                rerank_scores = rerank_results['rerank_scores']
-                for r, score in zip(rerank_passages, rerank_scores):
-                    system_message_list.append(SystemMessage(content=f"{r} (Score: {score})"))  
-                # 关闭数据库连接
-            else:
-                return {"messages": []}
-            db_manager.close()          
-            return {"messages": system_message_list}
+            rerank_dict = {}
+            # top = 3
+            for seg in ["可冲击", "较稳妥", "可保底"]:
+                items = retriever_dict.get(seg, [])
+                results = reranker.rerank(query_text, items, top_k=3)
+                rerank_dict[seg] = results
+                # top *= 3
+    
+            # 将结果汇总到一个字典结构并去掉score
+            final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
+            for seg in ["可冲击", "较稳妥", "可保底"]:
+                for r, _sc in rerank_dict[seg]:
+                    final_output[seg].append(r)
+            # designed_retriever_prompt = generate_designed_retriever_prompt()
+            content_list = []
+            # content_list.append(designed_retriever_prompt)
+            content_list.append(final_output)
+            db_manager.close()
+            # 只append一个SystemMessage，将结果放入一个列表或JSON结构
+            return {
+                "messages": [
+                    SystemMessage(content=str(content_list))
+                ]
+            }
         return {"messages": []}
     # sql retriever
     async def sql_retriever_node(state: agentState):
@@ -239,23 +239,32 @@ def create_gaokao_agent(
     async def agent_node(state: agentState):
         messages = state["messages"][:]
         last_message = state["messages"][-1]
-
+        
         # hint message will disappear in the next round of conversation
         if (isinstance(last_message, HumanMessage)
             and last_message.additional_kwargs.get("safety") is not None):
+            print("----safty problem----\n")
             hint_message = SystemMessage(
                 content=generate_safety_prompt()
             )
             messages.append(hint_message)
                # hint message will disappear in the next round of conversation
-        if (isinstance(last_message, HumanMessage)
-            and last_message.additional_kwargs.get("info") is not None):
-            hint_message = SystemMessage(
-                content="当前情况是" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
-            )
-            messages.append(hint_message)
-        messages.append(HumanMessage(content=state["user_input"]))
-        
+        if(isinstance(last_message, SystemMessage)):
+            last_2th_message = state["messages"][-2]
+            if  last_2th_message.additional_kwargs.get("retriever") =="需要专门检索":
+                print("----定制化回答----\n")
+                hint_message = SystemMessage(
+                    content=generate_designed_agent_prompt()
+                )
+                messages.append(hint_message)
+            if last_2th_message.additional_kwargs.get("info") is not None:
+                print("----缺少信息----\n")
+                hint_message = SystemMessage(
+                    content="当前情况是" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
+                )
+                messages.append(hint_message)
+            messages.append(HumanMessage(content=state["user_input"]))
+
         # trunction
         windowed_messages = (
             trim_messages(messages, **asdict(llm_truncation_config))
@@ -308,7 +317,9 @@ def create_gaokao_agent(
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
 
-    workflow.add_edge(["retriever_node","sql_retriever_node","designed_retriever_node"], "agent_node")
+    workflow.add_edge(["retriever_node"], "agent_node")
+    workflow.add_edge(["sql_retriever_node"], "agent_node")
+    workflow.add_edge(["designed_retriever_node"], "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

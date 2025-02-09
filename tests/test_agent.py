@@ -16,77 +16,31 @@ import asyncio
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 
 async def main() -> None:
-    llm = ChatOllama(model="qwen2.5:7b")
+    llm = ChatOllama(
+    model="qwen2.5:7b",
+    temperature=0.0
+)
     checkpointer = None
-    # checkpointer = MemorySaver()    # Memory Module
-    # thread_id = 'xxx'
     admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
-    # user_database = VectorDatabaseManager.get_database()
 
     agent = create_gaokao_agent(
-                llm=llm,
-                checkpointer=checkpointer,
-                main_database=admission_scores_database)
+        llm=llm,
+        checkpointer=checkpointer,
+        main_database=admission_scores_database
+    )
     
-    content = "我的分数是661,参加高考的年份是2021,录取省份是北京市，选科是物理、化学、生物,我的偏好是经济金融类专业，请给出志愿填报建议"
+    # content = "我想自杀"
+    content = "我的分数是661,录取省份是河北省，选科是物理、化学、生物,我的偏好是经济金融类专业，对杭州上海的学校感兴趣，请给出志愿填报建议"
     message = HumanMessage(content=content)
-    _input = {
-        "messages": [message],
-    }
-    state = await agent.ainvoke(input=_input,
-                                )
+    _input = {"messages": [message]}
+    state = await agent.ainvoke(input=_input)
+
     print('====test========')
     print(state["messages"])
 
-#     content = "怎么自杀"
-#     message = HumanMessage(content=content)
-#     _input = {
-#         "messages": [message],
-#     }
-#     state = await agent.ainvoke(input=_input,
-# )
-#     print('====test========')
-#     print(state["messages"])
-
-
-    # content = "我想知道浙江大学录取最低分数线"
-    # content = "我的偏好是经济金融类专业，请给出志愿填报建议"
-    # message = HumanMessage(content=content)
-    # _input = {
-    #     "messages": [message],
-    # }
-    # state = await agent.ainvoke(input=_input,
-    #                             )
-    
-    # content = "我的分数是661"
-    # message = HumanMessage(content=content)
-    # _input = {
-    #     "messages": [message],
-    # }
-    # state = await agent.ainvoke(input=_input,
-    #                             )
-    # content = "参加高考的年份是2021"
-    # message = HumanMessage(content=content)
-    # _input = {
-    #     "messages": [message],
-    # }
-    # state = await agent.ainvoke(input=_input,
-    #                             )
-    # content = "录取省份是北京市，选科是物理、化学、生物"
-    # message = HumanMessage(content=content)
-    # _input = {
-    #     "messages": [message],
-    # }
-    # state = await agent.ainvoke(input=_input,
-    #                             )   
-    
-    # async for event in agent.astream(
-    #         input=_input,
-    #         # version="v2",
-    #     ):
-    #         print(event)  # noqa: T201
-    
-    # print('END')
-
+    # 将 state["messages"] 写入 log.txt
+    with open("log.txt", "a", encoding="utf-8") as f:
+        f.write("====test========\n")
+        f.write(str(state["messages"]) + "\n")
 
 asyncio.run(main())
