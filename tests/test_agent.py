@@ -28,7 +28,19 @@ async def main() -> None:
                 checkpointer=checkpointer,
                 main_database=admission_scores_database)
     
-    content = "我的分数是661,参加高考的年份是2021,录取省份是北京市，选科是物理、化学、生物,我的偏好是经济金融类专业，请给出志愿填报建议"
+    # content = "我的分数是661,参加高考的年份是2021,录取省份是北京市，选科是物理、化学、生物,我的偏好是经济金融类专业，请给出志愿填报建议"
+    # message = HumanMessage(content=content)
+    # _input = {
+    #     "messages": [message],
+    # }
+    # state = await agent.ainvoke(input=_input,
+    #                             )
+    # print('====test========')
+    # print(state["messages"])
+
+    # content = "浙江大学艺术相关分数线怎么样"
+    content = "北京大学信息专业2021年最低分怎么样"
+    # content = "北京大学考古专业2021年平均分、最高分怎么样"
     message = HumanMessage(content=content)
     _input = {
         "messages": [message],

@@ -9,7 +9,7 @@ sys.path.insert(0, parent_dir)
 import psycopg2
 import json
 
-from src.gaokaollm.model.embedding_model import CustomEmbeddings
+# from src.gaokaollm.model.embedding_model import CustomEmbeddings
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 
 
@@ -44,5 +44,26 @@ def test_query():
     # 关闭数据库连接
     db_manager.close()
 
+
+def test_search_university_scores():
+    dbname = "gaokaodb"
+    user = "postgres"
+    password = "AIIA2024!"
+    host = "localhost"
+    db_manager = DatabaseManager(dbname, user, password, host)
+
+    year = "2020"
+    university = "清华大学"
+    major = "语文教育"
+    other_info = "对计算机和半导体感兴趣"
+
+    results = db_manager.search_university_scores(year, university, major, other_info, top_k=10)
+    print("大学分数线查询结果:")
+    for result in results:
+        print(result)
+
+    db_manager.close()
+
 if __name__ == '__main__':
-    test_query()
+    # test_query()
+    test_search_university_scores()

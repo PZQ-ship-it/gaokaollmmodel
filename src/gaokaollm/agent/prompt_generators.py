@@ -17,3 +17,7 @@ def generate_get_message_prompt():
 def generate_designed_retriever_prompt():
     prompt = "以下是一些与高考填志愿相关的补充信息，可能帮助你回答用户的问题:\n"
     return prompt
+
+def generate_not_support_prompt():
+    prompt = "当前情况是用户询问了不支持的功能，请告知用户此功能暂不支持，没有相关信息"
+    return prompt
