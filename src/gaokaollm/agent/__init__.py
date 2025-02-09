@@ -38,13 +38,15 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 from src.gaokaollm.utils.Logger import logger
 from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
+from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
+from src.gaokaollm.agent.chains.score_filter_chain import create_score_filter_generator
 
 import langchain
 langchain.verbose = False
@@ -67,7 +69,9 @@ def create_gaokao_agent(
     security: bool = True,
     intention_recognition: bool = True,
     sql_generation: bool = True,
-    filter_generation: bool = True
+    filter_generation: bool = True,
+    university_score_classification: bool = True,
+    score_filter_generation: bool = True
 ) -> Runnable:
     
     agent = create_agent(llm)
@@ -84,13 +88,22 @@ def create_gaokao_agent(
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
         detailed_intention_recognition_with_fields_classifier = create_detailed_intention_recognition_with_fields_classifier(llm)
 
-    sql_generator = None
-    if sql_generation:
-        sql_generator = create_sql_generator(llm)
+    # sql_generator = None
+    # if sql_generation:
+    #     sql_generator = create_sql_generator(llm)
 
     filter_generator = None
     if filter_generation:
         filter_generator = create_filter_generator(llm)
+
+    university_score_classifier = None
+    if university_score_classification:
+        university_score_classifier = create_university_score_classifier(llm)
+
+    score_filter_generator = None
+    if score_filter_generation:
+        score_filter_generator = create_score_filter_generator(llm)
+
     # hazard content detection
     async def security_check_node(state: agentState):
         last_message = state["messages"][-1]
@@ -113,9 +126,22 @@ def create_gaokao_agent(
             if "否" in intention_res:
                 last_message.additional_kwargs["retriever"] = "不需要检索"
             elif "是" in intention_res:
+
+                # 然后判断是否是分数线查询
+                if university_score_classifier is not None:
+                    score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
+                    print("score_intention:", score_intention)
+                    if "是" in score_intention:
+                        last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                        return {"messages": [last_message]}
+                    elif "不支持" in score_intention:
+                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分"
+                        last_message.additional_kwargs["retriever"] = "不支持的功能"
+                        return {"messages": [last_message]}
+
                 # 进一步识别是否是高考选学校专业填志愿相关的话题
                 detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
-                print(detailed_intention_res)
+                print('detailed_intention_res',detailed_intention_res)
                 if "否" in detailed_intention_res:
                     last_message.additional_kwargs["retriever"] = "需要普通检索"
                 elif "是" in detailed_intention_res:
@@ -202,37 +228,90 @@ def create_gaokao_agent(
                 ]
             }
         return {"messages": []}
-    # sql retriever
-    async def sql_retriever_node(state: agentState):
-        if sql_generator is not None:
-            last_message = state["messages"][-1]
-            user_input = last_message.content
     
-            sql_query = await sql_generator.ainvoke({"user_input": user_input})
-            sql_query = SqlManager.extract_sql_code(sql_query)
-            SqlManager.save_user_query_data(user_input, sql_query)
-            result = None
-            try:
-                query_result = SqlManager.execute_sql_query_to_str(
-                    host=MYSQL_HOST,
-                    port=MYSQL_PORT,
-                    user=MYSQL_USER,
-                    password=MYSQL_PASSWORD,
-                    database=MYSQL_DB,
-                    query=sql_query
-                )
-                result = SqlManager.execute_pd_to_list(query_result)
-            except Exception as e:
-                logger.warning(f"sql查询失败---{sql_query}---{e}")
+    # # sql retriever
+    # async def sql_retriever_node(state: agentState):
+    #     if sql_generator is not None:
+    #         last_message = state["messages"][-1]
+    #         user_input = last_message.content
+    
+    #         sql_query = await sql_generator.ainvoke({"user_input": user_input})
+    #         sql_query = SqlManager.extract_sql_code(sql_query)
+    #         SqlManager.save_user_query_data(user_input, sql_query)
+    #         result = None
+    #         try:
+    #             query_result = SqlManager.execute_sql_query_to_str(
+    #                 host=MYSQL_HOST,
+    #                 port=MYSQL_PORT,
+    #                 user=MYSQL_USER,
+    #                 password=MYSQL_PASSWORD,
+    #                 database=MYSQL_DB,
+    #                 query=sql_query
+    #             )
+    #             result = SqlManager.execute_pd_to_list(query_result)
+    #         except Exception as e:
+    #             logger.warning(f"sql查询失败---{sql_query}---{e}")
             
-            if result is not None:
-                system_message_list = [SystemMessage(content=generate_sql_prompt(user_input))]
-                for r in result[:20]:
-                    system_message_list.append(SystemMessage(content=r))
-                return {"messages": system_message_list}
-            else:
-                return {"messages":[]}
+    #         if result is not None:
+    #             system_message_list = [SystemMessage(content=generate_sql_prompt(user_input))]
+    #             for r in result[:20]:
+    #                 system_message_list.append(SystemMessage(content=r))
+    #             return {"messages": system_message_list}
+    #         else:
+    #             return {"messages":[]}
 
+    #     return {"messages": []}
+
+    # 查询大学分数线信息
+    async def university_score_retriever_node(state: agentState):
+        print('university score retriever')
+        dbname = POSTGRES_DB
+        user = POSTGRES_USER
+        password = POSTGRES_PASSWORD
+        host = POSTGRES_HOST
+        db_manager = DatabaseManager(dbname, user, password, host)
+        
+        # all_user_inputs = get_all_user_inputs(state["messages"])
+        user_input = state["messages"][-1].content
+        filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
+        
+        # 解析过滤器结果
+        university = None
+        major = None
+        year = None
+        other_info = ""
+        
+        for line in filter_result.split('\n'):
+            line = line.strip()
+            if line.startswith('大学：'):
+                university = line[3:].strip()
+            elif line.startswith('专业：'):
+                major = line[3:].strip()
+            elif line.startswith('年份：'):
+                year = line[3:].strip()
+            elif line.startswith('其他信息：'):
+                other_info = line[5:].strip()
+        
+        if university:
+            score_results = db_manager.search_university_scores(
+                year=year,
+                university=university,
+                major=major,
+                other_info=other_info,
+                top_k=10
+            )
+            
+            system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的分数线信息：")] 
+            
+            if score_results:
+                for result in score_results:
+                    system_message_list.append(SystemMessage(content=str(result)))
+            else:
+                system_message_list.append(SystemMessage(content="未找到相关分数线信息。"))
+                
+            db_manager.close()
+            return {"messages": system_message_list}
+            
         return {"messages": []}
 
     # LLM response
@@ -297,9 +376,13 @@ def create_gaokao_agent(
         if retriever_type == "不需要检索":
             return "agent_node"
         elif retriever_type ==  "需要普通检索":
-            return ["retriever_node", "sql_retriever_node"]
+            return ["retriever_node"]
         elif retriever_type ==  "需要专门检索":
             return ["designed_retriever_node"]
+        elif retriever_type == "需要分数线检索":
+            return ["university_score_retriever_node"]
+        elif retriever_type == "不支持的功能":
+            return ["agent_node"]
         else:
             # 如果没有匹配的类型，返回默认节点
             return "agent_node"
@@ -309,8 +392,9 @@ def create_gaokao_agent(
     workflow.add_node(security_check_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
+    # workflow.add_node(sql_retriever_node)
     workflow.add_node(designed_retriever_node)
-    workflow.add_node(sql_retriever_node)
+    workflow.add_node(university_score_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
@@ -318,8 +402,8 @@ def create_gaokao_agent(
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
 
     workflow.add_edge(["retriever_node"], "agent_node")
-    workflow.add_edge(["sql_retriever_node"], "agent_node")
     workflow.add_edge(["designed_retriever_node"], "agent_node")
+    workflow.add_edge("university_score_retriever_node", "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

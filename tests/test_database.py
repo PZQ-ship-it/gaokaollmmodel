@@ -11,6 +11,7 @@ parent_dir = os.path.dirname(current_dir)
 # 将父目录添加到模块搜索路径中
 sys.path.insert(0, parent_dir)
 
+# from src.gaokaollm.model.embedding_model import CustomEmbeddings
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_DB, POSTGRES_USER
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
@@ -123,5 +124,26 @@ def test_query():
                     count = get_university_admission_count(year, university_code, province_id)
                     log_file.write(f'{university_name} 在年份 {year} 省份编码 {province_id} 的招生表项数目: {count}\n')
 
+
+def test_search_university_scores():
+    dbname = "gaokaodb"
+    user = "postgres"
+    password = "AIIA2024!"
+    host = "localhost"
+    db_manager = DatabaseManager(dbname, user, password, host)
+
+    year = "2020"
+    university = "清华大学"
+    major = "语文教育"
+    other_info = "对计算机和半导体感兴趣"
+
+    results = db_manager.search_university_scores(year, university, major, other_info, top_k=10)
+    print("大学分数线查询结果:")
+    for result in results:
+        print(result)
+
+    db_manager.close()
+
 if __name__ == '__main__':
-    test_query()
+    # test_query()
+    test_search_university_scores()
