@@ -47,7 +47,8 @@ async def main() -> None:
     # content = '浙江大学的院校代码是多少？'
     # content = '我想报考清华大学'
     # content = '我应该报考什么学校？'
-    content = "浙江大学的招生政策是什么？"
+    content = "上海市清华大学的临床医学类的最低位次是多少？"
+    # content = "2022"
     # content = "长城大学计算机专业2010年录取分数线是多少"
     message = HumanMessage(content=content)
     _input = {"messages": [message]}

@@ -8,6 +8,8 @@ from src.gaokaollm.utils.tools import postgres_column_translation
 import traceback
 import logging
 import re
+from src.gaokaollm.utils.tools import province_name_dict, province_id_dict
+
 logger = logging.getLogger(__name__)
 
 def validate_subjects(subject_req: str, user_subjects: list[str]) -> bool:
@@ -179,7 +181,7 @@ class DatabaseManager:
         self.cur.close()
         self.conn.close()
 
-    def search_university_scores(self, year: str, university: str, major: str = None, other_info: str = None, top_k: int = 10) -> list:
+    def search_university_scores(self, year: str, university: str, major: str = None, province:str = None, other_info: str = None, top_k: int = 10) -> list:
         """
         查询大学分数线信息，结合向量相似度搜索
         
@@ -187,6 +189,7 @@ class DatabaseManager:
             year: 年份
             university: 大学名称
             major: 专业名称，可选
+            province: 省份名称，可选
             other_info: 其他信息（用于向量相似度匹配），可选
             top_k: 返回结果数量
             
@@ -199,7 +202,7 @@ class DatabaseManager:
             params = []
             
             # 添加过滤条件
-            if year and "无信息" not in year:
+            if year and "无" not in year:
                 # 需要考虑 year 中可能带有其他汉字，提取数字出来
                 year_num = re.findall(r'\d+', year)
                 if year_num:
@@ -210,9 +213,13 @@ class DatabaseManager:
                 conditions.append("university_name LIKE %s")
                 params.append(f"%{university}%")
                 
-            if major and "无信息" not in major:
+            if major and "无" not in major:
                 conditions.append("major_name LIKE %s")
                 params.append(f"%{major}%")
+
+            if province and "无" not in province:
+                conditions.append("admission_province_id = %s")
+                params.append(f"{province_name_dict[province]}")
 
             # 构建基础查询
             query = """
@@ -220,10 +227,10 @@ class DatabaseManager:
                     university_name,
                     major_name,
                     year,
-                    province_id,
                     min_score,
                     min_rank,
                     admission_batch,
+                    admission_province_id,
                     vector_vector
                 FROM documents_new
                 WHERE {}
@@ -239,10 +246,10 @@ class DatabaseManager:
                     university_name,
                     major_name,
                     year,
-                    province_id,
                     min_score,
                     min_rank,
                     admission_batch,
+                    admission_province_id,
                     vector_vector
                 FROM documents_new
                 WHERE university_name LIKE %s
@@ -273,8 +280,10 @@ class DatabaseManager:
                     f"学校：{row[0]}\t"
                     f"专业：{row[1] if row[1] else '所有专业'}\t"
                     f"年份：{row[2]}\t"
-                    f"最低分：{row[4] if row[4] else '暂无数据'}\t"
-                    f"批次：{row[6] if row[6] else '暂无数据'}"
+                    f"最低分：{row[3] if row[3] else '暂无数据'}\t"
+                    f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
+                    f"批次：{row[5] if row[5] else '暂无数据'}\t"
+                    f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}"
                 )
                 formatted_results.append(result_str)
             return formatted_results

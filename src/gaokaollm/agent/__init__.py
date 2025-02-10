@@ -126,8 +126,7 @@ def create_gaokao_agent(
             if "否" in intention_res:
                 last_message.additional_kwargs["retriever"] = "不需要检索"
             elif "是" in intention_res:
-
-                # 然后判断是否是分数线查询
+                # 然后判断是否是分数线/位次查询
                 if university_score_classifier is not None:
                     score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
                     print("score_intention:", score_intention)
@@ -135,7 +134,7 @@ def create_gaokao_agent(
                         last_message.additional_kwargs["retriever"] = "需要分数线检索"
                         return {"messages": [last_message]}
                     elif "不支持" in score_intention:
-                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分"
+                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
                         last_message.additional_kwargs["retriever"] = "不支持的功能"
                         return {"messages": [last_message]}
 
@@ -274,10 +273,15 @@ def create_gaokao_agent(
         # all_user_inputs = get_all_user_inputs(state["messages"])
         user_input = state["messages"][-1].content
         filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
+        
+        print('====filter_result====')
+        print(filter_result)
+        
         # 解析过滤器结果
         university = None
         major = None
         year = None
+        province = None
         other_info = ""
         
         for line in filter_result.split('\n'):
@@ -288,6 +292,8 @@ def create_gaokao_agent(
                 major = line[3:].strip()
             elif line.startswith('年份：'):
                 year = line[3:].strip()
+            elif line.startswith('省份：'):
+                province = line[3:].strip().replace("省","").replace("市","")
             elif line.startswith('其他信息：'):
                 other_info = line[5:].strip()
         
@@ -296,6 +302,7 @@ def create_gaokao_agent(
                 year=year,
                 university=university,
                 major=major,
+                province=province,
                 other_info=other_info,
                 top_k=10
             )
@@ -326,7 +333,7 @@ def create_gaokao_agent(
                 content=generate_safety_prompt()
             )
             messages.append(hint_message)
-            
+
         if (isinstance(last_message, HumanMessage)
             and last_message.additional_kwargs.get("not_support_function") is not None):
             hint_message = SystemMessage(

@@ -97,6 +97,7 @@ province_name_dict = {
     "澳门": 34,
 }
 
+province_id_dict = {v:k for k, v in province_name_dict.items()}
 
 def read_csv_and_store_document(filename, separator=', '):
     global column_translation, province_name_dict
