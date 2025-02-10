@@ -207,22 +207,31 @@ def save_class_help_to_log(class_obj):
     print(f"帮助文档已保存到 {log_file_path}")
 
 def extract_province_score_and_query_text(filter_result):
-    # 假设 filter_result 的格式为 "分数 省份 选科信息 其他信息的摘要"
-    parts = filter_result.split()
-    if len(parts) < 4:
+    def parse_filter_result(result):
+        parts = result.split()
+        if len(parts) < 4:
+            return None
+        
+        try:
+            score = int(parts[0])
+            province = parts[1]
+            province_id = province_name_dict[province]
+            subjects = parts[2].split(',')
+            
+            query_text_str = " ".join(parts[3:])
+            query_text_parts = re.findall(r'([^,]+),(\d+)', query_text_str)
+            query_text = [(text, int(weight)) for text, weight in query_text_parts]
+            
+            return score, province_id, subjects, query_text
+        except (ValueError, KeyError):
+            return None
+
+    parsed_result = parse_filter_result(filter_result)
+    
+    if parsed_result is None:
         raise ValueError("filter_result 格式不正确")
     
-    score = int(parts[0])
-    province = parts[1]
-    province_id = province_name_dict[province]
-    subjects = parts[2].split(',')
-    
-    # 处理 query_text 部分，形如 "偏好金融类专业,2 偏好北方的学校,1"
-    query_text_str = " ".join(parts[3:])
-    query_text_parts = re.findall(r'([^,]+),(\d+)', query_text_str)
-    query_text = [(text, int(weight)) for text, weight in query_text_parts]
-    
-    return score, province_id, subjects, query_text
+    return parsed_result
 
 def get_all_user_inputs(messages):
     user_inputs = []

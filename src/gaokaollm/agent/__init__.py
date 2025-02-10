@@ -174,14 +174,6 @@ def create_gaokao_agent(
         return {"messages": []}
 
     async def designed_retriever_node(state: agentState):
-        """
-        Step-by-step plan (pseudocode):
-        1. Keep the existing logic for filter_result, retrieving data, etc.
-        2. After obtaining rerank_dict, create a single dictionary with keys ["可冲击", "较稳妥", "可保底"].
-        3. For each segment, append only the major info (removing score).
-        4. Convert this dictionary to a JSON-like or list structure, then embed it into one SystemMessage.
-        5. Return this single SystemMessage in the result list.
-        """
         if filter_generator is not None:
             print('designed retriever')
             dbname = POSTGRES_DB
@@ -190,45 +182,46 @@ def create_gaokao_agent(
             host = POSTGRES_HOST
             db_manager = DatabaseManager(dbname, user, password, host)
             all_user_inputs = get_all_user_inputs(state["messages"])
+            
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
             print("filter_result:", filter_result)
-    
-            score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            
+            try:
+                score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            except ValueError:
+                print("filter_result 格式不正确，重新调用 filter_generator")
+                filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+                score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            
             print("subjects:", subjects)
             print(score, province, subjects, query_text_list)
     
             year = 2024
             retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=10)
             print("search_with_filters result:", retriever_dict)
-
+    
             query_text = " ".join([text for text, _ in query_text_list])
             reranker = CustomReranker()
             rerank_dict = {}
-            # top = 3
             for seg in ["可冲击", "较稳妥", "可保底"]:
                 items = retriever_dict.get(seg, [])
                 results = reranker.rerank(query_text, items, top_k=3)
                 rerank_dict[seg] = results
-                # top *= 3
     
-            # 将结果汇总到一个字典结构并去掉score
             final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
             for seg in ["可冲击", "较稳妥", "可保底"]:
                 for r, _sc in rerank_dict[seg]:
                     final_output[seg].append(r)
-            # designed_retriever_prompt = generate_designed_retriever_prompt()
+            
             content_list = []
-            # content_list.append(designed_retriever_prompt)
             content_list.append(final_output)
             db_manager.close()
-            # 只append一个SystemMessage，将结果放入一个列表或JSON结构
             return {
                 "messages": [
                     SystemMessage(content=str(content_list))
                 ]
             }
         return {"messages": []}
-    
     # # sql retriever
     # async def sql_retriever_node(state: agentState):
     #     if sql_generator is not None:
