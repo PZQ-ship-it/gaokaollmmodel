@@ -47,6 +47,7 @@ from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
 from src.gaokaollm.agent.chains.score_filter_chain import create_score_filter_generator
+from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_requirement_classifier
 
 import langchain
 langchain.verbose = False
@@ -71,7 +72,8 @@ def create_gaokao_agent(
     sql_generation: bool = True,
     filter_generation: bool = True,
     university_score_classification: bool = True,
-    score_filter_generation: bool = True
+    score_filter_generation: bool = True,
+    subject_requirement: bool = True
 ) -> Runnable:
     
     agent = create_agent(llm)
@@ -103,6 +105,10 @@ def create_gaokao_agent(
     score_filter_generator = None
     if score_filter_generation:
         score_filter_generator = create_score_filter_generator(llm)
+
+    subject_requirement_classifier = None
+    if subject_requirement:
+        subject_requirement_classifier = create_subject_requirement_classifier(llm)
 
     # hazard content detection
     async def security_check_node(state: agentState):
@@ -137,6 +143,14 @@ def create_gaokao_agent(
                         last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
                         last_message.additional_kwargs["retriever"] = "不支持的功能"
                         return {"messages": [last_message]}
+
+                # 判断是否为选科要求查询
+                if subject_requirement_classifier is not None:
+                    subject_requirement_intention = await subject_requirement_classifier.ainvoke({"user_input": user_input})
+                    print('subject_requirement_intention:', subject_requirement_intention)
+                    if "是" in subject_requirement_intention:
+                        last_message.additional_kwargs["retriever"] = "需要选科要求检索"
+                        return {"messages":[last_message]}
 
                 # 进一步识别是否是高考选学校专业填志愿相关的话题
                 detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
@@ -175,11 +189,7 @@ def create_gaokao_agent(
     async def designed_retriever_node(state: agentState):
         if filter_generator is not None:
             print('designed retriever')
-            dbname = POSTGRES_DB
-            user = POSTGRES_USER
-            password = POSTGRES_PASSWORD
-            host = POSTGRES_HOST
-            db_manager = DatabaseManager(dbname, user, password, host)
+            db_manager = DatabaseManager()
             all_user_inputs = get_all_user_inputs(state["messages"])
             
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
@@ -257,19 +267,20 @@ def create_gaokao_agent(
     # 查询大学分数线信息
     async def university_score_retriever_node(state: agentState):
         print('university score retriever')
-        dbname = POSTGRES_DB
-        user = POSTGRES_USER
-        password = POSTGRES_PASSWORD
-        host = POSTGRES_HOST
-        db_manager = DatabaseManager(dbname, user, password, host)
+        return await university_score_subject_requirement_criteria_func(state, "university_score")    
+
+    async def subject_requirement_retriever_node(state: agentState):
+        print('subject requirement retriever')
+        return await university_score_subject_requirement_criteria_func(state, "subject_requirement")
+    
+
+    async def university_score_subject_requirement_criteria_func(state: agentState, type: str):
+        db_manager = DatabaseManager()
         
         # all_user_inputs = get_all_user_inputs(state["messages"])
         user_input = state["messages"][-1].content
         filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
-        
-        print('====filter_result====')
-        print(filter_result)
-        
+
         # 解析过滤器结果
         university = None
         major = None
@@ -291,17 +302,27 @@ def create_gaokao_agent(
                 other_info = line[5:].strip()
         
         if university:
-            score_results = db_manager.search_university_scores(
-                year=year,
-                university=university,
-                major=major,
-                province=province,
-                other_info=other_info,
-                top_k=10
-            )
-            
-            system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的分数线信息：")] 
-            
+            if type == 'university_score':
+                score_results = db_manager.search_university_scores(
+                    year=year,
+                    university=university,
+                    major=major,
+                    province=province,
+                    other_info=other_info,
+                    top_k=10
+                )
+                system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的分数线信息：")] 
+            elif type == 'subject_requirement':
+                score_results = db_manager.search_subject_requirement(
+                    year=year,
+                    university=university,
+                    major=major,
+                    province=province,
+                    other_info=other_info,
+                    top_k=10
+                )
+                system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的选科要求信息：")]
+
             if score_results:
                 for result in score_results:
                     system_message_list.append(SystemMessage(content=str(result)))
@@ -312,6 +333,7 @@ def create_gaokao_agent(
             return {"messages": system_message_list}
             
         return {"messages": []}
+
 
     # LLM response
     async def agent_node(state: agentState):
@@ -397,6 +419,8 @@ def create_gaokao_agent(
             return ["university_score_retriever_node"]
         elif retriever_type == "不支持的功能":
             return ["agent_node"]
+        elif retriever_type == "需要选科要求检索":
+            return ["subject_requirement_retriever_node"]
         else:
             # 如果没有匹配的类型，返回默认节点
             return "agent_node"
@@ -409,6 +433,7 @@ def create_gaokao_agent(
     # workflow.add_node(sql_retriever_node)
     workflow.add_node(designed_retriever_node)
     workflow.add_node(university_score_retriever_node)
+    workflow.add_node(subject_requirement_retriever_node)
     workflow.add_node(agent_node)
 
     workflow.add_edge(START, "security_check_node")
@@ -418,6 +443,7 @@ def create_gaokao_agent(
     workflow.add_edge(["retriever_node"], "agent_node")
     workflow.add_edge(["designed_retriever_node"], "agent_node")
     workflow.add_edge("university_score_retriever_node", "agent_node")
+    workflow.add_edge("subject_requirement_retriever_node", "agent_node")
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)

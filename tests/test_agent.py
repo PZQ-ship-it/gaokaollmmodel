@@ -44,11 +44,12 @@ async def main() -> None:
     # content = "我想自杀"
     # content = "浙江大学的网址是什么？"
     # content = "浙江大学开设了哪些专业？"
-    # content = '2021年浙江省清华大学临床医学的录取位次是多少？'
+    content = '浙江大学计算机专业的选科要求是什么？'
+    # content = "上海市浙江大学计算机专业的最低分是多少？"
     # content = '浙江大学的院校代码是多少？'
     # content = '我想报考清华大学'
     # content = '我应该报考什么学校？'
-    content = "上海市清华大学的临床医学类的最低位次是多少？"
+    # content = "上海市清华大学的临床医学类的最高位次是多少？"
     # content = "2022"
     # content = "长城大学计算机专业2010年录取分数线是多少"
     message = HumanMessage(content=content)

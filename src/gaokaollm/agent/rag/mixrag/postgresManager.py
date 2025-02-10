@@ -9,6 +9,7 @@ import traceback
 import logging
 import re
 from src.gaokaollm.utils.tools import province_name_dict, province_id_dict
+from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def validate_subjects(subject_req: str, user_subjects: list[str]) -> bool:
     return True
 
 class DatabaseManager:
-    def __init__(self, dbname, user, password, host):
+    def __init__(self, dbname=POSTGRES_DB, user=POSTGRES_USER, password=POSTGRES_PASSWORD, host=POSTGRES_HOST):
         self.conn = psycopg2.connect(
             dbname=dbname,
             user=user,
@@ -188,7 +189,39 @@ class DatabaseManager:
         Returns:
             list: 分数线信息列表
         """
+        return self.search_university_scores_subject_requirement_criteria(year, university, major, province, other_info,top_k,"university_scores")
+    
+
+    def search_subject_requirement(self, year: str, university: str, major: str = None, province:str = None, other_info: str = None, top_k: int = 10) -> list:
+        """
+        查询选科要求信息，结合向量相似度搜索
+        """
+        return self.search_university_scores_subject_requirement_criteria(year, university, major, province, other_info,top_k,"subject_requirement")
+
+    def search_university_scores_subject_requirement_criteria(self, year: str, university: str, major: str = None, province:str = None, other_info: str = None, top_k: int = 10, type: str = '') -> list:
         try:
+            if type == 'university_scores':
+                init_query = """SELECT 
+                    university_name,
+                    major_name,
+                    year,
+                    min_score,
+                    min_rank,
+                    admission_batch,
+                    admission_province_id,
+                    vector_vector
+                FROM documents_new"""
+            elif type == 'subject_requirement':
+                init_query = """SELECT 
+                    university_name,
+                    major_name,
+                    year,
+                    admission_province_id,
+                    subject_requirements,
+                    vector_vector
+                FROM documents_new"""
+            
+
             # 基础查询条件
             conditions = ["1=1"]
             params = []
@@ -214,17 +247,7 @@ class DatabaseManager:
                 params.append(f"{province_name_dict[province]}")
 
             # 构建基础查询
-            query = """
-                SELECT 
-                    university_name,
-                    major_name,
-                    year,
-                    min_score,
-                    min_rank,
-                    admission_batch,
-                    admission_province_id,
-                    vector_vector
-                FROM documents_new
+            query = init_query + """
                 WHERE {}
             """.format(" AND ".join(conditions))
             # 执行基础查询
@@ -233,17 +256,7 @@ class DatabaseManager:
 
             # 如果结果为空，只使用大学名称进行搜索
             if not results:
-                query = """
-                SELECT 
-                    university_name,
-                    major_name,
-                    year,
-                    min_score,
-                    min_rank,
-                    admission_batch,
-                    admission_province_id,
-                    vector_vector
-                FROM documents_new
+                query = init_query + """
                 WHERE university_name LIKE %s
                 """
                 self.cur.execute(query, (f"%{university}%",))
@@ -268,19 +281,32 @@ class DatabaseManager:
             formatted_results = []
             for result in results[:top_k]:
                 row = result[0]  # 取出基础信息
-                result_str = (
-                    f"学校：{row[0]}\t"
-                    f"专业：{row[1] if row[1] else '所有专业'}\t"
-                    f"年份：{row[2]}\t"
-                    f"最低分：{row[3] if row[3] else '暂无数据'}\t"
-                    f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
-                    f"批次：{row[5] if row[5] else '暂无数据'}\t"
-                    f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}"
-                )
+
+                if type == 'university_scores':
+                    result_str = (
+                        f"学校：{row[0]}\t"
+                        f"专业：{row[1] if row[1] else '所有专业'}\t"
+                        f"年份：{row[2]}\t"
+                        f"最低分：{row[3] if row[3] else '暂无数据'}\t"
+                        f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
+                        f"批次：{row[5] if row[5] else '暂无数据'}\t"
+                        f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}"
+                    )
+                elif type == 'subject_requirement':
+                    result_str = (
+                        f"学校：{row[0]}\t"
+                        f"专业：{row[1] if row[1] else '所有专业'}\t"
+                        f"年份：{row[2]}\t"
+                        f"省份：{province_id_dict[row[3]] if row[3] else '暂无数据'}\t"
+                        f"选科要求：{row[4] if row[4] else '暂无数据'}\t"                        
+                    )
                 formatted_results.append(result_str)
             return formatted_results
 
         except Exception as e:
-            logger.error(f"查询大学分数线失败: {str(e)}")
+            if type == 'university_scores':
+                logger.error(f"查询大学分数线失败: {str(e)}")
+            elif type == 'subject_requirement':
+                logger.error(f"查询大学选科要求失败: {str(e)}")
             traceback.print_exc()
             return []
