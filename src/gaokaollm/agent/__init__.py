@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from datetime import date  # noqa: TCH003
 from typing import TYPE_CHECKING, Callable, Literal
 from uuid import uuid4
-import re
+import re,json
 from langchain_core.messages import (
     BaseMessage,
     AIMessage,
@@ -197,7 +197,7 @@ def create_gaokao_agent(
             print(score, province, subjects, query_text_list)
     
             year = 2024
-            retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=10)
+            retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
             print("search_with_filters result:", retriever_dict)
     
             query_text = " ".join([text for text, _ in query_text_list])
@@ -218,7 +218,7 @@ def create_gaokao_agent(
             db_manager.close()
             return {
                 "messages": [
-                    SystemMessage(content=str(content_list))
+                    SystemMessage(content=content_list)
                 ]
             }
         return {"messages": []}
@@ -322,10 +322,18 @@ def create_gaokao_agent(
                # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
             last_2th_message = state["messages"][-2]
-            if  last_2th_message.additional_kwargs.get("retriever") =="需要专门检索":
+            if last_2th_message.additional_kwargs.get("retriever") == "需要专门检索":
                 print("----定制化回答----\n")
+                content_dict = last_message.content
+                print(content_dict)
+                impact_list = content_dict[0].get('可冲击', [])
+                print(impact_list)
+                stable_list = content_dict[0].get('较稳妥', [])
+                print(stable_list)
+                fallback_list = content_dict[0].get('可保底', [])
+                print(fallback_list)
                 hint_message = SystemMessage(
-                    content=generate_designed_agent_prompt()
+                    content=generate_designed_agent_prompt(impact_list, stable_list, fallback_list)
                 )
                 messages.append(hint_message)
             if last_2th_message.additional_kwargs.get("info") is not None:

@@ -72,9 +72,9 @@ class DatabaseManager:
         # 1. 构造查询范围：min_score 在 [score-25, score+15]
         query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
         query = """
-        SELECT id, year, province_id, university_code, university_name, major_name, min_score, min_rank, subject_requirements, 
-               admission_batch, subjection, level, university_type, nature, double_first_class, college985, college211, 
-               city_name, website, admission_province_id, vector_vector
+        SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+               admission_batch, level, double_first_class, college985, college211, 
+               city_name, admission_province_id, vector_vector
         FROM documents_new
         WHERE year = %s AND admission_province_id = %s AND min_score >= %s - 25 AND min_score <= %s + 15;
         """
@@ -87,7 +87,7 @@ class DatabaseManager:
         if subjects:
             filtered = []
             for r in results:
-                req = r[0][8] or ""
+                req = r[0][6] or ""
                 if validate_subjects(req, subjects):
                     filtered.append(r)
             results = filtered
@@ -103,7 +103,7 @@ class DatabaseManager:
         wen_list = []
         bao_list = []
         for row, sim in scored_results:
-            min_score_val = row[6]
+            min_score_val = int(row[4])  # 确保 min_score_val 是整数
             if score < min_score_val <= score + 15:
                 chong_list.append((row, sim))
             elif score - 5 < min_score_val <= score:
@@ -149,25 +149,17 @@ class DatabaseManager:
         formatted_results = []
         for r in results:
             formatted = {
-                "year": r[0][1],
-                "province_id": r[0][2],
-                "university_code": r[0][3],
-                "university_name": r[0][4],
-                "major_name": r[0][5],
-                "min_score": r[0][6],
-                "min_rank": r[0][7],
-                "subject_requirements": r[0][8],
-                "admission_batch": r[0][9],
-                "subjection": r[0][10],
-                "level": r[0][11],
-                "university_type": r[0][12],
-                "nature": r[0][13],
-                "double_first_class": "是" if r[0][14] else "否",
-                "college985": "是" if r[0][15] else "否",
-                "college211": "是" if r[0][16] else "否",
-                "city_name": r[0][17],
-                "website": r[0][18],
-                "admission_province_id": r[0][19]
+                "province_id": r[0][1],
+                "university_name": r[0][2],
+                "major_name": r[0][3],
+                "min_score": r[0][4],
+                "min_rank": r[0][5],
+                "admission_batch": r[0][7],
+                "level": r[0][8],
+                "double_first_class": "是" if r[0][9] else "否",
+                "college985": "是" if r[0][10] else "否",
+                "college211": "是" if r[0][11] else "否",
+                "city_name": r[0][12]
             }
             formatted_results.append(formatted)
         return [self._format_result_string(fr) for fr in formatted_results]
