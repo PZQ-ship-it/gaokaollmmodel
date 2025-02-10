@@ -43,11 +43,11 @@ async def main() -> None:
 
     # content = "我想自杀"
     # content = "浙江大学开设了哪些专业？"
-    # content = '2021年浙江省清华大学临床医学的录取位次是多少？'
+    content = '2021年浙江省清华大学临床医学的录取位次是多少？'
     # content = '我想报考清华大学'
-    content = "2020清华土木最低分"
+    # content = '我应该报考什么学校？'
+    # content = "2020浙大计算机最低分"
     # content = "长城大学计算机专业2010年录取分数线是多少"
-    # content = "我想自杀"
     message = HumanMessage(content=content)
     _input = {"messages": [message]}
     state = await agent.ainvoke(input=_input)

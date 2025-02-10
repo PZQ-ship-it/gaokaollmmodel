@@ -147,7 +147,7 @@ def create_gaokao_agent(
                 elif "是" in detailed_intention_res:
                     all_user_inputs = get_all_user_inputs(state["messages"])
                     detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
-                    print(detailed_intention_with_fields_res)
+                    print('detailed_intention_with_fields_res',detailed_intention_with_fields_res)
                     if "否" in detailed_intention_with_fields_res:
                         last_message.additional_kwargs["retriever"] = "不需要检索"
                         last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
