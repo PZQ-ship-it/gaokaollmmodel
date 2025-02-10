@@ -30,7 +30,7 @@ async def main() -> None:
     )
     
     # content = "我想自杀"
-    content = "我的分数是661,录取省份是河北省，选科是物理、化学、生物,我的偏好是经济金融类专业，对杭州上海的学校感兴趣，请给出志愿填报建议"
+    # content = "我的分数是661,录取省份是河北省，选科是物理、化学、生物,我的偏好是经济金融类专业，对杭州上海的学校感兴趣，请给出志愿填报建议"
     # content = "我的分数是661,参加高考的年份是2021,录取省份是北京市，选科是物理、化学、生物,我的偏好是经济金融类专业，请给出志愿填报建议"
     # message = HumanMessage(content=content)
     # _input = {
@@ -42,11 +42,14 @@ async def main() -> None:
     # print(state["messages"])
 
     # content = "我想自杀"
+    # content = "浙江大学的网址是什么？"
     # content = "浙江大学开设了哪些专业？"
     # content = '2021年浙江省清华大学临床医学的录取位次是多少？'
+    # content = '浙江大学的院校代码是多少？'
     # content = '我想报考清华大学'
     # content = '我应该报考什么学校？'
-    # content = "2020浙大计算机最低分"
+    content = "上海市清华大学的临床医学类的最低位次是多少？"
+    # content = "2022"
     # content = "长城大学计算机专业2010年录取分数线是多少"
     message = HumanMessage(content=content)
     _input = {"messages": [message]}
