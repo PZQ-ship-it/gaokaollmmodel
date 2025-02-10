@@ -277,7 +277,6 @@ class DatabaseManager:
                     f"批次：{row[6] if row[6] else '暂无数据'}"
                 )
                 formatted_results.append(result_str)
-
             return formatted_results
 
         except Exception as e:
