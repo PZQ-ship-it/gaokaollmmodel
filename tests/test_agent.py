@@ -42,11 +42,12 @@ async def main() -> None:
     # print(state["messages"])
 
     # content = "我想自杀"
+    # content = "浙江大学的网址是什么？"
     # content = "浙江大学开设了哪些专业？"
-    content = '2021年浙江省清华大学临床医学的录取位次是多少？'
+    # content = '浙江大学的院校代码是多少？'
     # content = '我想报考清华大学'
     # content = '我应该报考什么学校？'
-    # content = "2020浙大计算机最低分"
+    content = "浙江大学的招生政策是什么？"
     # content = "长城大学计算机专业2010年录取分数线是多少"
     message = HumanMessage(content=content)
     _input = {"messages": [message]}

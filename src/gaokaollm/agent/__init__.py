@@ -326,7 +326,14 @@ def create_gaokao_agent(
                 content=generate_safety_prompt()
             )
             messages.append(hint_message)
-               # hint message will disappear in the next round of conversation
+            
+        if (isinstance(last_message, HumanMessage)
+            and last_message.additional_kwargs.get("not_support_function") is not None):
+            hint_message = SystemMessage(
+                content="当前情况是" + last_message.additional_kwargs.get("not_support_function") + generate_not_support_prompt()
+            )
+            messages.append(hint_message)
+        # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
             last_2th_message = state["messages"][-2]
             if  last_2th_message.additional_kwargs.get("retriever") =="需要专门检索":
