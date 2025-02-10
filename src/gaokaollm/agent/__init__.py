@@ -274,7 +274,6 @@ def create_gaokao_agent(
         # all_user_inputs = get_all_user_inputs(state["messages"])
         user_input = state["messages"][-1].content
         filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
-        
         # 解析过滤器结果
         university = None
         major = None
