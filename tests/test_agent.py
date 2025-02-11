@@ -14,6 +14,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from datetime import date
 import asyncio
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
+from src.gaokaollm.utils.tools import save_class_help_to_log
 
 async def main() -> None:
     llm = ChatOllama(
@@ -44,7 +45,7 @@ async def main() -> None:
     # content = "我想自杀"
     # content = "浙江大学的网址是什么？"
     # content = "浙江大学开设了哪些专业？"
-    content = '浙江大学计算机专业的选科要求是什么？'
+    # content = '浙江大学计算机专业的选科要求是什么？'
     # content = "上海市浙江大学计算机专业的最低分是多少？"
     # content = '浙江大学的院校代码是多少？'
     # content = '我想报考清华大学'
@@ -52,16 +53,49 @@ async def main() -> None:
     # content = "上海市清华大学的临床医学类的最高位次是多少？"
     # content = "2022"
     # content = "长城大学计算机专业2010年录取分数线是多少"
-    message = HumanMessage(content=content)
-    _input = {"messages": [message]}
-    state = await agent.ainvoke(input=_input)
+    test_cases = [
+    # 测试样例 1：浙江录取线，较低分数
+    # "我的分数是450，录取省份是浙江，选科是历史、地理、政治，请给出志愿填报建议",
+    
+    # 测试样例 2：上海录取线，接近分数上限
+    # "我考了595分，录取省份是上海，选的是物理、化学、生物，是否可以填报复旦大学",
+    
+    # 测试样例 3：没有提供任何偏好信息
+    # "我的成绩是600分，录取省份是河北，选科有物理和化学，请根据这些信息给出建议",
+    
+    # 测试样例 4：偏好明确，但分数低于预期
+    # "我得了500分，录取省份是浙江，选科是技术、地理，梦想学校是浙江大学，能帮我看看怎么填报吗",
+    
+    # 测试样例 5：上海录取线，低分情况
+    # "我考了450分，录取省份是上海，选了历史、政治、地理，能给一些建议吗",
+    
+    # 测试样例 6：河北录取线，较高分数
+    # "我的高考分数是650分，录取省份是河北，选了物理、化学、生物，请提供志愿建议",
+    
+    # 测试样例 7：浙江录取线，中间分数
+    # "我考了550分，录取省份是浙江，选科是历史、地理，对师范类专业感兴趣，请帮忙分析",
+    
+    # 测试样例 8：上海录取线，没有提供选科
+    # "我的分数是600分，录取省份是上海，能给一些志愿填报的建议吗",
+    
+    # 测试样例 9：河北录取线，低分且没有偏好
+    "我得了400分，录取省份是河北，选科是政治和地理，请给予志愿填报建议",
+    
+    # 测试样例 10：浙江录取线，高分且有明确偏好
+    # "我考了680分，录取省份是浙江，选科是物理、化学、生物，我想报计算机专业，请帮忙看看哪些学校合适"
+    ]
 
-    print('====test========')
-    print(state["messages"])
-
-    # 将 state["messages"] 写入 log.txt
-    with open("log.txt", "a", encoding="utf-8") as f:
-        f.write("====test========\n")
-        f.write(str(state["messages"]) + "\n")
+    # 打印测试样例
+    for i, case in enumerate(test_cases, 1):
+        print(f"测试样例 {i}: {case}")
+        message = HumanMessage(content=case)
+        _input = {"messages": [message]}
+        state = await agent.ainvoke(input=_input)
+        print('====test========')
+        print(state["messages"])
+        # 将 state["messages"] 写入 log.txt
+        with open("log.txt", "a", encoding="utf-8") as f:
+            f.write("====test========\n")
+            f.write(str(state["messages"]) + "\n")
 
 asyncio.run(main())
