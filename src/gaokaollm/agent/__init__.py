@@ -34,7 +34,7 @@ import pandas as pd
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_detailed_intention_recognition_with_fields_classifier
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_detailed_intention_recognition_with_fields_classifier,create_gaokao_question_classification_classifier
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
@@ -85,11 +85,12 @@ def create_gaokao_agent(
     intention_recognition_classifier = None
     detailed_intention_recognition_classifier = None
     detailed_intention_recognition_with_fields_classifier = None
+    gaokao_question_classification_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
         detailed_intention_recognition_with_fields_classifier = create_detailed_intention_recognition_with_fields_classifier(llm)
-
+        gaokao_question_classification_classifier=create_gaokao_question_classification_classifier(llm)
     # sql_generator = None
     # if sql_generation:
     #     sql_generator = create_sql_generator(llm)
@@ -123,53 +124,102 @@ def create_gaokao_agent(
                 return {"messages": [last_message], "user_input":user_input}
         return {"messages": [], "user_input":user_input}
 
-    # intention_recognition
+    # # intention_recognition
+    # async def intention_recognition_node(state: agentState):
+    #     if intention_recognition_classifier is not None:
+    #         last_message = state["messages"][-1]
+    #         user_input = last_message.content
+    #         intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
+    #         if "否" in intention_res:
+    #             last_message.additional_kwargs["retriever"] = "不需要检索"
+    #         elif "是" in intention_res:
+    #             # 然后判断是否是分数线/位次查询
+    #             if university_score_classifier is not None:
+    #                 score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
+    #                 print("score_intention:", score_intention)
+    #                 if "是" in score_intention:
+    #                     last_message.additional_kwargs["retriever"] = "需要分数线检索"
+    #                     return {"messages": [last_message]}
+    #                 elif "不支持" in score_intention:
+    #                     last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
+    #                     last_message.additional_kwargs["retriever"] = "不支持的功能"
+    #                     return {"messages": [last_message]}
+
+    #             # 判断是否为选科要求查询
+    #             if subject_requirement_classifier is not None:
+    #                 subject_requirement_intention = await subject_requirement_classifier.ainvoke({"user_input": user_input})
+    #                 print('subject_requirement_intention:', subject_requirement_intention)
+    #                 if "是" in subject_requirement_intention:
+    #                     last_message.additional_kwargs["retriever"] = "需要选科要求检索"
+    #                     return {"messages":[last_message]}
+
+    #             # 进一步识别是否是高考选学校专业填志愿相关的话题
+    #             detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
+    #             print('detailed_intention_res',detailed_intention_res)
+    #             if "否" in detailed_intention_res:
+    #                 last_message.additional_kwargs["retriever"] = "需要普通检索"
+    #             elif "是" in detailed_intention_res:
+    #                 all_user_inputs = get_all_user_inputs(state["messages"])
+    #                 detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
+    #                 print('detailed_intention_with_fields_res',detailed_intention_with_fields_res)
+    #                 if "否" in detailed_intention_with_fields_res:
+    #                     last_message.additional_kwargs["retriever"] = "不需要检索"
+    #                     last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
+    #                 elif "是"in detailed_intention_with_fields_res:
+    #                     last_message.additional_kwargs["retriever"] = "需要专门检索"
+    #         return {"messages": [last_message]}
+    #     return {"messages": []}
+    
     async def intention_recognition_node(state: agentState):
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
+            # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
+    
             if "否" in intention_res:
+                # 原有逻辑：不需要检索
                 last_message.additional_kwargs["retriever"] = "不需要检索"
+    
             elif "是" in intention_res:
-                # 然后判断是否是分数线/位次查询
-                if university_score_classifier is not None:
-                    score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
-                    print("score_intention:", score_intention)
-                    if "是" in score_intention:
-                        last_message.additional_kwargs["retriever"] = "需要分数线检索"
-                        return {"messages": [last_message]}
-                    elif "不支持" in score_intention:
-                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
-                        last_message.additional_kwargs["retriever"] = "不支持的功能"
-                        return {"messages": [last_message]}
-
-                # 判断是否为选科要求查询
-                if subject_requirement_classifier is not None:
-                    subject_requirement_intention = await subject_requirement_classifier.ainvoke({"user_input": user_input})
-                    print('subject_requirement_intention:', subject_requirement_intention)
-                    if "是" in subject_requirement_intention:
-                        last_message.additional_kwargs["retriever"] = "需要选科要求检索"
-                        return {"messages":[last_message]}
-
-                # 进一步识别是否是高考选学校专业填志愿相关的话题
-                detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
-                print('detailed_intention_res',detailed_intention_res)
-                if "否" in detailed_intention_res:
-                    last_message.additional_kwargs["retriever"] = "需要普通检索"
-                elif "是" in detailed_intention_res:
+                # ─────────────────────────────────────────────────────
+                # 新增：先用 gaokao_question_classification_classifier 判断高考问题类别
+                classification_res = await gaokao_question_classification_classifier.ainvoke({"user_input": user_input})
+                classification_res = classification_res.strip()
+    
+                # 1～5，都直接根据分类结果进行处理，然后 return
+                if classification_res == "1":
+                    # 可自行决定这里的检索类型，比如设为「需要专门检索」
                     all_user_inputs = get_all_user_inputs(state["messages"])
                     detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
-                    print('detailed_intention_with_fields_res',detailed_intention_with_fields_res)
                     if "否" in detailed_intention_with_fields_res:
                         last_message.additional_kwargs["retriever"] = "不需要检索"
                         last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
-                    elif "是"in detailed_intention_with_fields_res:
+                    elif "是" in detailed_intention_with_fields_res:
                         last_message.additional_kwargs["retriever"] = "需要专门检索"
-            return {"messages": [last_message]}
-        return {"messages": []}
+                    return {"messages": [last_message]}
+                elif classification_res == "2":
+                    # 选科要求
+                    last_message.additional_kwargs["retriever"] = "需要选科要求检索"
+                    return {"messages": [last_message]}
     
-
+                elif classification_res == "3":
+                    # 分数线或位次
+                    last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                    return {"messages": [last_message]}
+    
+                elif classification_res == "4":
+                    # 不支持的功能
+                    last_message.additional_kwargs["retriever"] = "不支持的功能"
+                    last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
+                    return {"messages": [last_message]}
+    
+                elif classification_res == "5":
+                    # 其他一般性问题
+                    last_message.additional_kwargs["retriever"] = "需要普通检索"
+                    return {"messages": [last_message]}
+                    
+        return {"messages": []}
 
     # similarity retriever
     async def retriever_node(state: agentState):
@@ -361,13 +411,13 @@ def create_gaokao_agent(
             if last_2th_message.additional_kwargs.get("retriever") == "需要专门检索":
                 print("----定制化回答----\n")
                 content_dict = last_message.content
-                print(content_dict)
+                # print(content_dict)
                 impact_list = content_dict[0].get('可冲击', [])
-                print(impact_list)
+                # print(impact_list)
                 stable_list = content_dict[0].get('较稳妥', [])
-                print(stable_list)
+                # print(stable_list)
                 fallback_list = content_dict[0].get('可保底', [])
-                print(fallback_list)
+                # print(fallback_list)
                 if not impact_list and not stable_list and not fallback_list:
                     print("----缺少信息----\n")
                     hint_message = SystemMessage(

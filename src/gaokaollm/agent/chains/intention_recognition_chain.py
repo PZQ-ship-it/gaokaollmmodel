@@ -142,3 +142,52 @@ detailed_intention_recognition_with_fields_template = ChatPromptTemplate.from_me
 def create_detailed_intention_recognition_with_fields_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
     return detailed_intention_recognition_with_fields_template | llm | StrOutputParser()
+
+
+gaokao_question_classification_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            【系统分类指令】⚠️ 重要：
+            1. 你的任务是**严格按照以下规则**对用户的问题进行分类，并**只输出唯一的分类编号**。
+            2. **禁止**提供任何解释、额外信息或重复输出，**只允许返回一个数字（1-5）**。
+
+            ------
+            ## 分类规则：
+            - **1 → 高考填志愿**（如：推荐学校、填报规则、志愿策略）
+            示例："600 分能上什么学校？"、"如何填志愿最稳妥？"
+            
+            - **2 → 查询选科要求**（如：某专业/学校的选科要求）
+            示例："学物理可以报哪些专业？"、"某大学的选科要求是什么？"
+            
+            - **3 → 查询大学分数线或位次**（如：历年录取分、位次情况、最低录取分数、最低录取位数）
+            示例："南京大学去年的录取分数是多少？"、"985 需要多少分？"
+
+            - **4 → 不支持的功能**（如：最高分、平均分、最高位次、平均位次）
+            示例："某校的最高分是多少？"、"平均位次是多少？"
+
+            - **5 → 其他一般性问题**（不符合以上类别）
+            示例："高考难吗？"、"考不上怎么办？"
+
+            ------
+           
+            """
+        ),
+        (
+            "user", """
+             ## 输出要求：
+            - **必须只返回 1 个编号（1-5）**
+            - **禁止提供解释或额外信息**
+            ## 用户输入:
+            {user_input}
+            ## 你的回答（仅输出分类编号）：
+            """
+        )
+    ]
+)
+
+
+def create_gaokao_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return gaokao_question_classification_template| llm | StrOutputParser()
