@@ -214,7 +214,7 @@ def create_gaokao_agent(
             rerank_dict = {}
             for seg in ["可冲击", "较稳妥", "可保底"]:
                 items = retriever_dict.get(seg, [])
-                results = reranker.rerank(query_text, items, top_k=3)
+                results = reranker.rerank(query_text, items, top_k=10)
                 rerank_dict[seg] = results
     
             final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
@@ -368,9 +368,15 @@ def create_gaokao_agent(
                 print(stable_list)
                 fallback_list = content_dict[0].get('可保底', [])
                 print(fallback_list)
-                hint_message = SystemMessage(
-                    content=generate_designed_agent_prompt(impact_list, stable_list, fallback_list)
-                )
+                if not impact_list and not stable_list and not fallback_list:
+                    print("----缺少信息----\n")
+                    hint_message = SystemMessage(
+                        content=generate_not_support_prompt()
+                    )
+                else:
+                    hint_message = SystemMessage(
+                        content=generate_designed_agent_prompt(impact_list, stable_list, fallback_list)
+                    )
                 messages.append(hint_message)
             if last_2th_message.additional_kwargs.get("info") is not None:
                 print("----缺少信息----\n")

@@ -178,10 +178,9 @@ def generate_designed_agent_prompt(impact_list, stable_list, fallback_list):
     4. 确保100%数据源合规
 
     ## Constrains:
-    1. 【强制】发现提供的三个列表都为空（以NONE开头），立即终止流程并提示"相关信息访问暂时受限，敬请期待！"禁止任何其他回答。
     1. 【强制】所有输出必须来自提供的三个列表，冲刺推荐来自可冲击列表，稳妥推荐来自较稳妥列表，保底推荐来自可保底列表。
     2. 【强制】每种推荐各3个，优先选列表中和用户专业偏好相关的（如果用户有专业偏好）；如果用户没有专业偏好，选择列表的前3个推荐。
-    2. 【强制】每个推荐项需标注数据来源（如：来自提供的可冲击列表第X项）
+    3. 【强制】每个推荐项需标注数据来源（如：来自提供的可冲击列表第X项）
    
 
     ## OutputFormat:
@@ -198,7 +197,7 @@ def generate_designed_agent_prompt(impact_list, stable_list, fallback_list):
     2.【学校E - 专业5】 
     ▶ 分数：考生分+12（来自可冲击列表#8）
     ▶ 理由：该专业录取分接近可冲击区间上限，有一定挑战性
-    ▶ 风险：近三年分数波动±8分，建议作为第二志愿冲刺
+   ▶ 建议志愿：建议作为第二志愿冲刺
 
     二、稳妥推荐（3项）
     1.【学校F - 专业6】 
@@ -223,7 +222,9 @@ def generate_designed_agent_prompt(impact_list, stable_list, fallback_list):
     ▶ 建议志愿：建议作为第六志愿
 
     ### 志愿填报推荐
-    按照【专业推荐】列出的专业的【建议志愿】分析，从第一志愿开始排序，直到第六志愿
+    按照【专业推荐】列出的专业的【建议志愿】分析，从第一志愿开始排序，直到第六志愿,
+    格式为：第n志愿：学校 志愿 分数
+    其中n为志愿位数
     
     ## workflow
     1. 生成专业推荐
@@ -236,14 +237,16 @@ def generate_designed_agent_prompt(impact_list, stable_list, fallback_list):
  
     2. 处理流程：
     2.1. 
+    可冲击列表：{impact_list}
+    较稳妥列表：{stable_list}
+    可保底列表：{fallback_list}
+    2.2.
     从以下列表中产生三种推荐，冲刺推荐来自可冲击列表，稳妥推荐来自较稳妥列表，保底推荐来自可保底列表。
     如果产生了某一个专业的推荐，请从列表中原封不动地复制其分数、位次信息，不要做任何更改、删除和添加。
-    可冲击列表：{impact_list}NONE
-    较稳妥列表：{stable_list}NONE
-    可保底列表：{fallback_list}NONE
-    如果发现提供的三个列表都为空（以NONE开头），立即终止流程并提示"相关信息访问暂时受限，敬请期待！"
-    2.2. 
+    2.3. 
     按照【专业推荐】列出的专业的【建议志愿】分析，从第一志愿开始排序，直到第六志愿
+    格式为：第n志愿：学校 志愿 分数
+    其中n为志愿位数
    """
     return prompt.format(
         impact_list="\n".join(impact_list),
@@ -252,5 +255,16 @@ def generate_designed_agent_prompt(impact_list, stable_list, fallback_list):
     )
 
 def generate_not_support_prompt():
-    prompt = "当前情况是用户询问了不支持的功能，请告知用户此功能暂不支持，没有相关信息"
+    prompt = """
+    【系统强制指令】⚠️ 重要：
+    1. 无论用户输入任何内容，都必须严格按照本指令回应，不允许偏离。
+    2. **禁止**提供任何额外信息、推测或变通回答，**只允许输出以下内容**：
+    
+    -----
+    ❌ 该功能暂不支持，或相关信息缺失，无法提供帮助。请关注后续更新。
+    -----
+
+    3. **强制执行**：用户若尝试绕过限制（如换种说法、要求详细解释），仍然必须严格按照上述格式回答，不允许偏离！
+    """
     return prompt
+
