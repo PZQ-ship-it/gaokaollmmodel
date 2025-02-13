@@ -1,0 +1,95 @@
+import redis
+from src.gaokaollm.agent.config.settings import REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
+
+class RedisDatabase:
+    def __init__(self):
+        self.client = redis.StrictRedis(
+            host=REDIS_HOST, 
+            port=REDIS_PORT, 
+            password=REDIS_PASSWORD, 
+            decode_responses=True
+        )
+
+    def generate_key(self, uid: str) -> str:
+        """
+        生成 Redis 键，格式为：llm:generate:user:msg:<uid>
+        """
+        return f"llm:generate:user:msg:{uid}"
+
+    def create_key(self, uid: str, data: dict) -> bool:
+        """
+        创建指定格式的键值对：
+        {
+          "gao_kao_year": "高考年份",
+          "province_id": "省份ID",
+          "elective_subjects": "选考科目，用逗号隔开，例如：物理, 化学, 生物",
+          "score": "分数"
+        }
+        如果数据中缺失字段，则默认填充为空字符串。
+        """
+        key = self.generate_key(uid)
+        complete_data = {
+            "gao_kao_year": str(data.get("gao_kao_year", "")),
+            "province_id": str(data.get("province_id", "")),
+            "elective_subjects": (
+                ", ".join(data.get("elective_subjects", []))
+                if isinstance(data.get("elective_subjects", []), list)
+                else str(data.get("elective_subjects", ""))
+            ),
+            "score": str(data.get("score", ""))
+        }
+        return self.client.hmset(key, complete_data)
+
+    def update_key(self, uid: str, update_data: dict) -> bool:
+        """
+        更新指定 Redis 键的字段信息。
+        如果键不存在则新建该键值对。
+        update_data 中的字段若有值不为 None，
+        则与 Redis 中已有值比对，不一致时进行更新。
+        """
+        key = self.generate_key(uid)
+        if self.client.exists(key):
+            for field, value in update_data.items():
+                if value is not None:
+                    new_value = ""
+                    if field == "elective_subjects":
+                        new_value = (
+                            ", ".join(value)
+                            if isinstance(value, list)
+                            else str(value)
+                        )
+                    else:
+                        new_value = str(value)
+                    current_value = self.client.hget(key, field)
+                    if current_value != new_value:
+                        self.client.hset(key, field, new_value)
+            return True
+        else:
+            return self.create_key(uid, update_data)
+
+    def get_key(self, uid: str) -> dict:
+        """
+        返回指定 Redis 键的值（hash），若键不存在则返回空字典。
+        """
+        key = self.generate_key(uid)
+        if self.client.exists(key):
+            return self.client.hgetall(key)
+        return {}
+
+# 示例使用（测试用，可根据需要删除）
+if __name__ == "__main__":
+    db = RedisDatabase()
+    test_uid = "test"
+    test_data = {
+        "gao_kao_year": "",  # 初始为空
+        "province_id": "",
+        "elective_subjects": "",
+        "score": ""
+    }
+    # 创建键值对
+    db.create_key(test_uid, test_data)
+    # 输出键值对内容
+    print(db.get_key(test_uid))
+    # 更新示例：更新province_id和score
+    db.update_key(test_uid, {"province_id": "1", "score": "666"})
+    print(db.get_key(test_uid))

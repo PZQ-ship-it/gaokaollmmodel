@@ -32,9 +32,9 @@ from typing_extensions import Optional
 import pandas as pd
 
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
-from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
+from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER,REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_detailed_intention_recognition_with_fields_classifier,create_gaokao_question_classification_classifier
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier 
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
@@ -48,6 +48,7 @@ from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
 from src.gaokaollm.agent.chains.score_filter_chain import create_score_filter_generator
 from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_requirement_classifier
+from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 
 import langchain
 langchain.verbose = False
@@ -61,6 +62,7 @@ class agentState(TypedDict):
     messages: Annotated[list, add_messages]     # message list
     user_input: str                             # user question
 
+redis_db = RedisDatabase()
 
 def create_gaokao_agent(
     llm: BaseLanguageModel,
@@ -83,13 +85,19 @@ def create_gaokao_agent(
         safety_classifier = create_safety_classifier(llm)
 
     intention_recognition_classifier = None
-    detailed_intention_recognition_classifier = None
+    # detailed_intention_recognition_classifier = None
+    detailed_intention_recognition_missing_score_classifier = None
+    detailed_intention_recognition_missing_province_classifier = None
+    detailed_intention_recognition_missing_electives_classifier = None
     detailed_intention_recognition_with_fields_classifier = None
     gaokao_question_classification_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
-        detailed_intention_recognition_with_fields_classifier = create_detailed_intention_recognition_with_fields_classifier(llm)
+        # detailed_intention_recognition_with_fields_classifier = create_detailed_intention_recognition_with_fields_classifier(llm)
+        detailed_intention_recognition_missing_score_classifier = create_detailed_intention_recognition_missing_score_classifier(llm)
+        detailed_intention_recognition_missing_province_classifier = create_detailed_intention_recognition_missing_province_classifier(llm)
+        detailed_intention_recognition_missing_electives_classifier = create_detailed_intention_recognition_missing_electives_classifier(llm)
         gaokao_question_classification_classifier=create_gaokao_question_classification_classifier(llm)
     # sql_generator = None
     # if sql_generation:
@@ -182,38 +190,89 @@ def create_gaokao_agent(
                 last_message.additional_kwargs["retriever"] = "不需要检索"
     
             elif "是" in intention_res:
-                # ─────────────────────────────────────────────────────
-                # 新增：先用 gaokao_question_classification_classifier 判断高考问题类别
+                # 先用 gaokao_question_classification_classifier 判断高考问题类别
                 classification_res = await gaokao_question_classification_classifier.ainvoke({"user_input": user_input})
                 classification_res = classification_res.strip()
-    
-                # 1～5，都直接根据分类结果进行处理，然后 return
+                
+                # 假设：当分类结果为 "1" 时，需要检查缺失的三个字段
                 if classification_res == "1":
-                    # 可自行决定这里的检索类型，比如设为「需要专门检索」
-                    all_user_inputs = get_all_user_inputs(state["messages"])
-                    detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
-                    if "否" in detailed_intention_with_fields_res:
-                        last_message.additional_kwargs["retriever"] = "不需要检索"
-                        last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
-                    elif "是" in detailed_intention_with_fields_res:
+                    # 假设 private_info 信息从 state 中获取（之前已由 redis_db.get_key(uid)注入）
+                    private_info = state.get("private_info", {})
+                    # 这里 required_keys 为待检查字段
+                    required_keys = ["score", "province_id", "elective_subjects"]
+                    missing_keys = [key for key in required_keys if not private_info.get(key)]
+                    print("missing_keys:", missing_keys)
+                    #  info 覆盖原有记录
+                    info_msgs = ""
+                    
+                    # 对每个缺失字段调用对应 classifier 检查是否能在本次对话中提取到信息
+                    if "score" in missing_keys:
+                        cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+                        if "是" in cls_res:
+                            filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                            try:
+                                score, _, _, _ = extract_province_score_and_query_text(filter_result)
+                            except Exception:
+                                score = ""
+                            redis_db.update_key(private_info.get("uid"), {"score": score})
+                            info_msgs += ("" if score else ";分数字段提取失败")
+                        else:
+                            info_msgs += ";缺少分数信息"
+    
+                    if "province_id" in missing_keys:
+                        cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+                        if "是" in cls_res:
+                            filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                            try:
+                                _, province, _, _ = extract_province_score_and_query_text(filter_result)
+                            except Exception:
+                                province = ""
+                            redis_db.update_key(private_info.get("uid"), {"province_id": province})
+                            info_msgs += ("" if province else ";省份信息提取失败")
+                        else:
+                            info_msgs += ";缺少省份信息"
+    
+                    if "elective_subjects" in missing_keys:
+                        cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+                        if "是" in cls_res:
+                            filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                            try:
+                                _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
+                            except Exception:
+                                subjects = ""
+                            redis_db.update_key(private_info.get("uid"), {"elective_subjects": subjects})
+                            info_msgs += ("" if subjects else ";选考信息提取失败")
+                        else:
+                            info_msgs += ";缺少选考信息"
+    
+                    if info_msgs:
+                        print("info_msgs:", info_msgs)
+                        # 新消息（用分号分隔）
+                        last_message.additional_kwargs["info"] = info_msgs
+                    #从redis中获取更新后的missing_keys
+                    private_info = redis_db.get_key(private_info.get("uid"))
+                    missing_keys = [key for key in required_keys if not private_info.get(key)]
+                    print("missing_keys after update:", missing_keys)
+                    # 根据 private_info 检查结果选择检索类型
+                    if not missing_keys:
                         last_message.additional_kwargs["retriever"] = "需要专门检索"
+                    else:
+                        last_message.additional_kwargs["retriever"] = "不需要检索"
+    
                     return {"messages": [last_message]}
                 elif classification_res == "2":
                     # 选科要求
                     last_message.additional_kwargs["retriever"] = "需要选科要求检索"
                     return {"messages": [last_message]}
-    
                 elif classification_res == "3":
                     # 分数线或位次
                     last_message.additional_kwargs["retriever"] = "需要分数线检索"
                     return {"messages": [last_message]}
-    
                 elif classification_res == "4":
                     # 不支持的功能
                     last_message.additional_kwargs["retriever"] = "不支持的功能"
                     last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
                     return {"messages": [last_message]}
-    
                 elif classification_res == "5":
                     # 其他一般性问题
                     last_message.additional_kwargs["retriever"] = "需要普通检索"
@@ -237,50 +296,56 @@ def create_gaokao_agent(
         return {"messages": []}
 
     async def designed_retriever_node(state: agentState):
-        if filter_generator is not None:
-            print('designed retriever')
-            db_manager = DatabaseManager()
-            all_user_inputs = get_all_user_inputs(state["messages"])
-            
+        print('designed retriever using redis keywords')
+        db_manager = DatabaseManager()
+           
+        private_info = state.get("private_info", {})
+        # 从 redis 中读取存储的其它关键词数据
+        redis_info =redis_db.get_key(private_info.get("uid"))
+        score = int(redis_info.get("score", ""))
+        province = int(redis_info.get("province_id", ""))
+        subjects_str = redis_info.get("elective_subjects", "")
+        subjects = [s.strip() for s in subjects_str.split(",")] if subjects_str else []
+        
+        # 获取用户本次会话的所有输入
+        all_user_inputs = get_all_user_inputs(state["messages"])
+        # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
+        filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+        print("filter_result:", filter_result)
+        try:
+            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+        except ValueError:
+            print("filter_result 格式不正确，重新调用 filter_generator")
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-            print("filter_result:", filter_result)
-            
-            try:
-                score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-            except ValueError:
-                print("filter_result 格式不正确，重新调用 filter_generator")
-                filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-                score, province, subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-            
-            print("subjects:", subjects)
-            print(score, province, subjects, query_text_list)
-    
-            year = 2024
-            retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
-            print("search_with_filters result:", retriever_dict)
-    
-            query_text = " ".join([text for text, _ in query_text_list])
-            reranker = CustomReranker()
-            rerank_dict = {}
-            for seg in ["可冲击", "较稳妥", "可保底"]:
-                items = retriever_dict.get(seg, [])
-                results = reranker.rerank(query_text, items, top_k=10)
-                rerank_dict[seg] = results
-    
-            final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
-            for seg in ["可冲击", "较稳妥", "可保底"]:
-                for r, _sc in rerank_dict[seg]:
-                    final_output[seg].append(r)
-            
-            content_list = []
-            content_list.append(final_output)
-            db_manager.close()
-            return {
-                "messages": [
-                    SystemMessage(content=content_list)
-                ]
-            }
-        return {"messages": []}
+            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+        print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
+        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
+        
+        # year 字段保持固定，其余从 Redis 和 filter_generator 获取
+        year = 2024
+        retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
+        print("search_with_filters result:", retriever_dict)
+        
+        query_text = " ".join([text for text, _ in query_text_list])
+        reranker = CustomReranker()
+        rerank_dict = {}
+        for seg in ["可冲击", "较稳妥", "可保底"]:
+            items = retriever_dict.get(seg, [])
+            results = reranker.rerank(query_text, items, top_k=10)
+            rerank_dict[seg] = results
+        
+        final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
+        for seg in ["可冲击", "较稳妥", "可保底"]:
+            for r, _sc in rerank_dict[seg]:
+                final_output[seg].append(r)
+        
+        content_list = [final_output]
+        db_manager.close()
+        return {
+            "messages": [
+                SystemMessage(content=content_list)
+            ]
+        }
     # # sql retriever
     # async def sql_retriever_node(state: agentState):
     #     if sql_generator is not None:
@@ -431,7 +496,7 @@ def create_gaokao_agent(
             if last_2th_message.additional_kwargs.get("info") is not None:
                 print("----缺少信息----\n")
                 hint_message = SystemMessage(
-                    content="当前情况是" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
+                    content="当前缺少的信息有" + last_2th_message.additional_kwargs.get("info") + generate_get_message_prompt()
                 )
                 messages.append(hint_message)
             messages.append(HumanMessage(content=state["user_input"]))

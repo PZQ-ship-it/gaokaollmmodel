@@ -1,5 +1,5 @@
 from flask import Blueprint, request, Response, jsonify
-
+import redis
 from departed.chains import chain
 from departed.prompt_template import prompt
 from departed.llm_api import llm_api
@@ -8,7 +8,7 @@ from src.gaokaollm.utils.tools import preprocess_func_jieba_keyword_tfidf
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.agent import create_gaokao_agent
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
-
+from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 from langchain_core.messages import HumanMessage
 from langchain_ollama import ChatOllama
 from langgraph.checkpoint.memory import MemorySaver
@@ -79,7 +79,6 @@ def ask_llama_stream():
     return Response(generate_stream_answers(rag_result, user_input), content_type='text/plain')
 
 ######### Agent api  ##########
-
 # 非流式 agent
 @llm_route_bp.route('/askAgent', methods=['POST'])
 async def ask_agent():
@@ -95,13 +94,36 @@ async def ask_agent():
         llm_truncation_config=llm_truncation_config)
     
     raw_data = request.json
+
+    # 从前端获取的数据
+    user_id = raw_data.get('uid')
+    user_score = raw_data.get('score')
+    elective_subjects = raw_data.get('elective_subjects')
+    province_id = raw_data.get('province_id')
     content = raw_data.get('content')       # 用户输入
     history = raw_data.get('history')       # 对话历史
+
+    # 构造 Redis 键值对数据（缺失的字段默认填充为空；gao_kao_year 可根据实际业务设置）
+    redis_data = {
+        "province_id": str(province_id),
+        "elective_subjects": elective_subjects,  # 允许前端传入 list 或字符串
+        "score": str(user_score)
+    }
+
+    # 使用封装好的 RedisDatabase 进行操作
+
+    redis_db = RedisDatabase()
+
+    # 更新键值对（不存在时会新建）
+    redis_db.update_key(user_id, redis_data)
+    # 获取私有信息（后续 agent 内部使用，不加入上下文）
+    private_info = redis_db.get_key(user_id)
 
     # 拼接历史和用户问题
     messages = concat_history_and_content(history, content)
     _input = {
-        "messages": messages, 
+        "messages": messages,
+        "private_info": private_info  # 私有信息，仅供内部处理
     }
     # 调用异步函数
     state = await agent.ainvoke(input=_input)
