@@ -1,5 +1,10 @@
 import redis
 from src.gaokaollm.agent.config.settings import REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
+import logging
+
+# 配置日志记录
+logging.basicConfig(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
 
 class RedisDatabase:
     def __init__(self):
@@ -14,13 +19,15 @@ class RedisDatabase:
         """
         生成 Redis 键，格式为：llm:generate:user:msg:<uid>
         """
+        if not uid:
+            raise ValueError("UID 不能为空")
+        logger.debug(f"Generating key for uid: {uid}")  # 添加日志记录
         return f"llm:generate:user:msg:{uid}"
 
     def create_key(self, uid: str, data: dict) -> bool:
         """
         创建指定格式的键值对：
         {
-          "gao_kao_year": "高考年份",
           "province_id": "省份ID",
           "elective_subjects": "选考科目，用逗号隔开，例如：物理, 化学, 生物",
           "score": "分数"
@@ -29,7 +36,6 @@ class RedisDatabase:
         """
         key = self.generate_key(uid)
         complete_data = {
-            "gao_kao_year": str(data.get("gao_kao_year", "")),
             "province_id": str(data.get("province_id", "")),
             "elective_subjects": (
                 ", ".join(data.get("elective_subjects", []))
@@ -76,12 +82,22 @@ class RedisDatabase:
             return self.client.hgetall(key)
         return {}
 
+    def reset_value(self, uid: str) -> bool:
+        """
+        强制将某个key下的值全部设置为空
+        """
+        key = self.generate_key(uid)
+        if self.client.exists(key):
+            fields = self.client.hkeys(key)
+            empty_data = {field: "" for field in fields}
+            return self.client.hmset(key, empty_data)
+        return False
+
 # 示例使用（测试用，可根据需要删除）
 if __name__ == "__main__":
     db = RedisDatabase()
     test_uid = "test"
     test_data = {
-        "gao_kao_year": "",  # 初始为空
         "province_id": "",
         "elective_subjects": "",
         "score": ""
@@ -92,4 +108,7 @@ if __name__ == "__main__":
     print(db.get_key(test_uid))
     # 更新示例：更新province_id和score
     db.update_key(test_uid, {"province_id": "1", "score": "666"})
+    print(db.get_key(test_uid))
+    # 重置键值对
+    db.reset_value(test_uid)
     print(db.get_key(test_uid))

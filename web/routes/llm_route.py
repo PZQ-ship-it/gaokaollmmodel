@@ -117,7 +117,7 @@ async def ask_agent():
     # 更新键值对（不存在时会新建）
     redis_db.update_key(user_id, redis_data)
     # 获取私有信息（后续 agent 内部使用，不加入上下文）
-    private_info = redis_db.get_key(user_id)
+    private_info = user_id
 
     # 拼接历史和用户问题
     messages = concat_history_and_content(history, content)

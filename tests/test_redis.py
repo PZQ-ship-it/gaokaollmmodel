@@ -27,19 +27,34 @@ try:
 except Exception as e:
     print(f"获取键失败: {e}")
 
-# 打印所有键及其对应的值
+# 删除所有键，保留 llm:generate:user:msg:test
 for key in keys:
+    # if key != 'llm:generate:user:msg:test':
     try:
-        value = client.get(key)
-        print(f"Key: {key}, Value: {value}")
+        client.delete(key)
+        print(f"已删除键: {key}")
     except Exception as e:
-        print(f"获取键 {key} 的值失败: {e}")
+        print(f"删除键 {key} 失败: {e}")
 
-# 如果需要查看哈希类型的键
-for key in keys:
+# 设置 llm:generate:user:msg:test 的值为 hash 类型
+try:
+    client.hmset('llm:generate:user:msg:test', {
+        'province_id': '',
+        'elective_subjects': '',
+        'score': ''
+    })
+    print("已设置键 llm:generate:user:msg:test 的值")
+except Exception as e:
+    print(f"设置键 llm:generate:user:msg:test 的值失败: {e}")
+
+# 打印所有键及其对应的值
+for key in client.keys('*'):
     try:
         if client.type(key) == 'hash':
             hash_values = client.hgetall(key)
             print(f"Hash Key: {key}, Values: {hash_values}")
+        else:
+            value = client.get(key)
+            print(f"Key: {key}, Value: {value}")
     except Exception as e:
-        print(f"获取哈希键 {key} 的值失败: {e}")
+        print(f"获取键 {key} 的值失败: {e}")
