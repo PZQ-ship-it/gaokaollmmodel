@@ -18,3 +18,7 @@ POSTGRES_HOST = "localhost"
 POSTGRES_USER = "postgres"
 POSTGRES_PASSWORD = "AIIA2024!"
 POSTGRES_DB = "gaokaodb"
+
+REDIS_HOST = 'localhost'
+REDIS_PORT = 6379
+REDIS_PASSWORD = 'gaokaollmmodel2024redis!'

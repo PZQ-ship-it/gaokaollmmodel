@@ -195,7 +195,7 @@ def create_gaokao_agent(
                 classification_res = classification_res.strip()
                 
                 # 假设：当分类结果为 "1" 时，需要检查缺失的三个字段
-                if classification_res == "1":
+                if (classification_res == "1"):
                     # 假设 private_info 信息从 state 中获取（之前已由 redis_db.get_key(uid)注入）
                     private_info = state.get("private_info", {})
                     # 这里 required_keys 为待检查字段
@@ -331,7 +331,7 @@ def create_gaokao_agent(
         rerank_dict = {}
         for seg in ["可冲击", "较稳妥", "可保底"]:
             items = retriever_dict.get(seg, [])
-            results = reranker.rerank(query_text, items, top_k=10)
+            results = reranker.rerank(query_text, items, top_k=3)
             rerank_dict[seg] = results
         
         final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
@@ -339,13 +339,34 @@ def create_gaokao_agent(
             for r, _sc in rerank_dict[seg]:
                 final_output[seg].append(r)
         
-        content_list = [final_output]
+        # 生成志愿列表
+        stable_list = final_output["较稳妥"]
+        impact_list = final_output["可冲击"]
+        fallback_list = final_output["可保底"]
+        
+        # 半随机生成1-9志愿排序
+        import random
+        random.shuffle(stable_list)
+        random.shuffle(impact_list)
+        random.shuffle(fallback_list)
+        
+        volunteer_list = []
+        for i, item in enumerate(impact_list[:3]+stable_list[:3] + fallback_list[:3]):
+            if i < 3:
+                label = "【可冲击】"
+            elif i < 6:
+                label = "【较稳妥】"
+            else:
+                label = "【可保底】"
+            volunteer_list.append(f"第{i+1}志愿: {label}{item} ")
+        
         db_manager.close()
         return {
             "messages": [
-                SystemMessage(content=content_list)
+                SystemMessage(content="\n".join(volunteer_list))
             ]
         }
+
     # # sql retriever
     # async def sql_retriever_node(state: agentState):
     #     if sql_generator is not None:
@@ -475,23 +496,9 @@ def create_gaokao_agent(
             last_2th_message = state["messages"][-2]
             if last_2th_message.additional_kwargs.get("retriever") == "需要专门检索":
                 print("----定制化回答----\n")
-                content_dict = last_message.content
-                # print(content_dict)
-                impact_list = content_dict[0].get('可冲击', [])
-                # print(impact_list)
-                stable_list = content_dict[0].get('较稳妥', [])
-                # print(stable_list)
-                fallback_list = content_dict[0].get('可保底', [])
-                # print(fallback_list)
-                if not impact_list and not stable_list and not fallback_list:
-                    print("----缺少信息----\n")
-                    hint_message = SystemMessage(
-                        content=generate_not_support_prompt()
-                    )
-                else:
-                    hint_message = SystemMessage(
-                        content=generate_designed_agent_prompt(impact_list, stable_list, fallback_list)
-                    )
+                hint_message = SystemMessage(
+                    content=generate_designed_agent_prompt()
+                )
                 messages.append(hint_message)
             if last_2th_message.additional_kwargs.get("info") is not None:
                 print("----缺少信息----\n")
