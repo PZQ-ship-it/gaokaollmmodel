@@ -152,21 +152,13 @@ class DatabaseManager:
         formatted_results = []
         for r in results:
             formatted = {
-                "province_id": r[0][1],
                 "university_name": r[0][2],
                 "major_name": r[0][3],
-                "min_score": r[0][4],
-                "min_rank": r[0][5],
-                "admission_batch": r[0][7],
-                "level": r[0][8],
-                "double_first_class": "是" if r[0][9] else "否",
-                "college985": "是" if r[0][10] else "否",
-                "college211": "是" if r[0][11] else "否",
-                "city_name": r[0][12]
+                "min_score": r[0][4]
             }
             formatted_results.append(formatted)
         return [self._format_result_string(fr) for fr in formatted_results]
-
+    
     def _format_result_string(self, result):
         return ', '.join([f"{postgres_column_translation[k]}:{v}" for k, v in result.items()])
 

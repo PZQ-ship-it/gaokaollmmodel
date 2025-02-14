@@ -373,7 +373,7 @@ def create_gaokao_agent(
         random.shuffle(impact_list)
         random.shuffle(fallback_list)
         
-        volunteer_list = ["【志愿列表】："]
+        volunteer_list = [""]
         for i, item in enumerate(impact_list[:3]+stable_list[:3] + fallback_list[:3]):
             if i < 3:
                 label = "【可冲击】"
