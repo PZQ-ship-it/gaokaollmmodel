@@ -214,14 +214,14 @@ def extract_province_score_and_query_text(filter_result):
             return None
         
         try:
-            score = int(parts[0])
-            province = parts[1]
-            province_id = province_name_dict[province]
-            subjects = parts[2].split(',')
+            score = int(parts[0]) if parts[0] != "None" else None
+            province = parts[1] if parts[1] != "None" else None
+            province_id = province_name_dict[province] if province else None
+            subjects = parts[2].split(',') if parts[2] != "None" else None
             
             query_text_str = " ".join(parts[3:])
             query_text_parts = re.findall(r'([^,]+),(\d+)', query_text_str)
-            query_text = [(text, int(weight)) for text, weight in query_text_parts]
+            query_text = [(text, int(weight)) for text, weight in query_text_parts] if query_text_parts else None
             
             return score, province_id, subjects, query_text
         except (ValueError, KeyError):

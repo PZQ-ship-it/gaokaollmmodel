@@ -34,7 +34,7 @@ import pandas as pd
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER,REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier 
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier,create_ask_for_info_classifier 
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
@@ -91,6 +91,7 @@ def create_gaokao_agent(
     detailed_intention_recognition_missing_province_classifier = None
     detailed_intention_recognition_missing_electives_classifier = None
     detailed_intention_recognition_with_fields_classifier = None
+    ask_for_info_classifier = None
     gaokao_question_classification_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
@@ -100,6 +101,8 @@ def create_gaokao_agent(
         detailed_intention_recognition_missing_province_classifier = create_detailed_intention_recognition_missing_province_classifier(llm)
         detailed_intention_recognition_missing_electives_classifier = create_detailed_intention_recognition_missing_electives_classifier(llm)
         gaokao_question_classification_classifier=create_gaokao_question_classification_classifier(llm)
+        ask_for_info_classifier=create_ask_for_info_classifier(llm)
+
     # sql_generator = None
     # if sql_generation:
     #     sql_generator = create_sql_generator(llm)
@@ -184,9 +187,21 @@ def create_gaokao_agent(
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
+            print("len(state['messages']):", len(state["messages"]))
+            # 检查消息数量
+            if len(state["messages"]) >= 3:
+                last_2th_messages = state["messages"][-2]
+                score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+                province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+                electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+                info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
+                if ("是" in score_given or "是" in province_given or "是" in electives_given) and "是" in info_asking:         
+                    await handle_missing_keys(state, last_message, user_input)
+                    return {"messages": [last_message]}
+    
             # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
-    
+
             if "否" in intention_res:
                 # 原有逻辑：不需要检索
                 last_message.additional_kwargs["retriever"] = "不需要检索"
@@ -197,71 +212,8 @@ def create_gaokao_agent(
                 classification_res = classification_res.strip()
                 
                 # 假设：当分类结果为 "1" 时，需要检查缺失的三个字段
-                if (classification_res == "1"):
-                    private_info = state["private_info"]
-                    print("private_info:", private_info)
-                    redis_info = redis_db.get_key(private_info)
-                    print("redis_info:", redis_info)
-                    # 这里 required_keys 为待检查字段
-                    required_keys = ["score", "province_id", "elective_subjects"]
-                    missing_keys = [key for key in required_keys if not redis_info.get(key)]
-                    print("missing_keys:", missing_keys)
-                    #  info 覆盖原有记录
-                    info_msgs = ""
-                    if missing_keys:
-                        # 对每个缺失字段调用对应 classifier 检查是否能在本次对话中提取到信息
-                        if "score" in missing_keys:
-                            cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
-                            if "是" in cls_res:
-                                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-                                try:
-                                    score, _, _, _ = extract_province_score_and_query_text(filter_result)
-                                except Exception:
-                                    score = ""
-                                redis_db.update_key(private_info, {"score": score})
-                                info_msgs += ("" if score else ";分数字段提取失败")
-                            else:
-                                info_msgs += ";缺少分数信息"
-        
-                        if "province_id" in missing_keys:
-                            cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
-                            if "是" in cls_res:
-                                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-                                try:
-                                    _, province, _, _ = extract_province_score_and_query_text(filter_result)
-                                except Exception:
-                                    province = ""
-                                redis_db.update_key(private_info, {"province_id": province})
-                                info_msgs += ("" if province else ";省份信息提取失败")
-                            else:
-                                info_msgs += ";缺少省份信息"
-        
-                        if "elective_subjects" in missing_keys:
-                            cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
-                            if "是" in cls_res:
-                                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-                                try:
-                                    _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
-                                except Exception:
-                                    subjects = ""
-                                redis_db.update_key(private_info, {"elective_subjects": subjects})
-                                info_msgs += ("" if subjects else ";选考信息提取失败")
-                            else:
-                                info_msgs += ";缺少选考信息"
-    
-                        if info_msgs:
-                            print("info_msgs:", info_msgs)
-                            # 新消息（用分号分隔）
-                            last_message.additional_kwargs["info"] = info_msgs
-                        #从redis中获取更新后的missing_keys
-                        redis_info = redis_db.get_key(private_info)
-                        missing_keys = [key for key in required_keys if not redis_info.get(key)]
-                        print("missing_keys after update:", missing_keys)
-                    # 根据 private_info 检查结果选择检索类型
-                    if not missing_keys:
-                        last_message.additional_kwargs["retriever"] = "需要专门检索"
-                    else:
-                        last_message.additional_kwargs["retriever"] = "不需要检索"
+                if classification_res == "1":
+                    await handle_missing_keys(state, last_message, user_input)
                     return {"messages": [last_message]}
                 elif classification_res == "2":
                     # 选科要求
@@ -282,6 +234,74 @@ def create_gaokao_agent(
                     return {"messages": [last_message]}
                     
         return {"messages": []}
+    
+    async def handle_missing_keys(state: agentState, last_message, user_input):
+        private_info = state["private_info"]
+        print("private_info:", private_info)
+        redis_info = redis_db.get_key(private_info)
+        print("redis_info:", redis_info)
+        # 这里 required_keys 为待检查字段
+        required_keys = ["score", "province_id", "elective_subjects"]
+        missing_keys = [key for key in required_keys if not redis_info.get(key)]
+        print("missing_keys:", missing_keys)
+        #  info 覆盖原有记录
+        info_msgs = ""
+        if missing_keys:
+            # 对每个缺失字段调用对应 classifier 检查是否能在本次对话中提取到信息
+            if "score" in missing_keys:
+                cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+                if "是" in cls_res:
+                    print("call filter_generator")
+                    filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                    print("filter_result:", filter_result)
+                    try:
+                        score, _, _, _ = extract_province_score_and_query_text(filter_result)
+                    except Exception:
+                        score = ""
+                    redis_db.update_key(private_info, {"score": score})
+                    info_msgs += ("" if score else ";分数字段提取失败")
+                else:
+                    info_msgs += ";缺少分数信息"
+    
+            if "province_id" in missing_keys:
+                cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+                if "是" in cls_res:
+                    filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                    try:
+                        _, province, _, _ = extract_province_score_and_query_text(filter_result)
+                    except Exception:
+                        province = ""
+                    redis_db.update_key(private_info, {"province_id": province})
+                    info_msgs += ("" if province else ";省份信息提取失败")
+                else:
+                    info_msgs += ";缺少省份信息"
+    
+            if "elective_subjects" in missing_keys:
+                cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+                if "是" in cls_res:
+                    filter_result = await filter_generator.ainvoke({"user_input": user_input})
+                    try:
+                        _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
+                    except Exception:
+                        subjects = ""
+                    redis_db.update_key(private_info, {"elective_subjects": subjects})
+                    info_msgs += ("" if subjects else ";选考信息提取失败")
+                else:
+                    info_msgs += ";缺少选考信息"
+    
+            if info_msgs:
+                print("info_msgs:", info_msgs)
+                # 新消息（用分号分隔）
+                last_message.additional_kwargs["info"] = info_msgs
+            #从redis中获取更新后的missing_keys
+            redis_info = redis_db.get_key(private_info)
+            missing_keys = [key for key in required_keys if not redis_info.get(key)]
+            print("missing_keys after update:", missing_keys)
+        # 根据 private_info 检查结果选择检索类型
+        if not missing_keys:
+            last_message.additional_kwargs["retriever"] = "需要专门检索"
+        else:
+            last_message.additional_kwargs["retriever"] = "不需要检索"
 
     # similarity retriever
     async def retriever_node(state: agentState):
@@ -353,7 +373,7 @@ def create_gaokao_agent(
         random.shuffle(impact_list)
         random.shuffle(fallback_list)
         
-        volunteer_list = []
+        volunteer_list = ["【志愿列表】："]
         for i, item in enumerate(impact_list[:3]+stable_list[:3] + fallback_list[:3]):
             if i < 3:
                 label = "【可冲击】"
@@ -494,6 +514,13 @@ def create_gaokao_agent(
                 content="当前情况是" + last_message.additional_kwargs.get("not_support_function") + generate_not_support_prompt()
             )
             messages.append(hint_message)
+        if (isinstance(last_message, HumanMessage)
+        and last_message.additional_kwargs.get("info") is not None):
+                print("----缺少信息----\n", last_message.additional_kwargs.get("info"))
+                hint_message = SystemMessage(
+                    content="当前缺少的信息有" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
+                )
+                messages.append(hint_message)
         # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
             last_2th_message = state["messages"][-2]
@@ -501,12 +528,6 @@ def create_gaokao_agent(
                 print("----定制化回答----\n")
                 hint_message = SystemMessage(
                     content=generate_designed_agent_prompt()
-                )
-                messages.append(hint_message)
-            if last_2th_message.additional_kwargs.get("info") is not None:
-                print("----缺少信息----\n")
-                hint_message = SystemMessage(
-                    content="当前缺少的信息有" + last_2th_message.additional_kwargs.get("info") + generate_get_message_prompt()
                 )
                 messages.append(hint_message)
             messages.append(HumanMessage(content=state["user_input"]))

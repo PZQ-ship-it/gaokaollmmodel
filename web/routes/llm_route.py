@@ -95,29 +95,38 @@ async def ask_agent():
     
     raw_data = request.json
 
-    # 从前端获取的数据
+    # 从工程后端获取的数据
     user_id = raw_data.get('uid')
     user_score = raw_data.get('score')
     elective_subjects = raw_data.get('elective_subjects')
     province_id = raw_data.get('province_id')
     content = raw_data.get('content')       # 用户输入
     history = raw_data.get('history')       # 对话历史
+    print("user_id", user_id)
+    print("content", content)
+    print("history", history)
 
-    # 构造 Redis 键值对数据（缺失的字段默认填充为空；gao_kao_year 可根据实际业务设置）
+    # 构造 Redis 键值对数据（缺失的字段默认填充为空）
     redis_data = {
         "province_id": str(province_id),
         "elective_subjects": elective_subjects,  # 允许前端传入 list 或字符串
         "score": str(user_score)
     }
+    print("redis_data", redis_data)
+
 
     # 使用封装好的 RedisDatabase 进行操作
 
     redis_db = RedisDatabase()
+    # 查看键值对
+    print("get_key", redis_db.get_key(user_id))
 
     # 更新键值对（不存在时会新建）
     redis_db.update_key(user_id, redis_data)
+    print("get_key", redis_db.get_key(user_id))
     # 获取私有信息（后续 agent 内部使用，不加入上下文）
     private_info = user_id
+    print("private_info", private_info)
 
     # 拼接历史和用户问题
     messages = concat_history_and_content(history, content)

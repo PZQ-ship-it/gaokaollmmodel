@@ -1,21 +1,45 @@
-
 import requests
+import redis
+import sys
+import os
+
+# 获取当前文件的绝对路径，然后找到它的父级目录（即项目根目录）
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+
+# 构造测试用的键值对，键设为 "test"，值各字段初始化为空
+redis_db = RedisDatabase()
+test_uid = "test"
+empty_value = {
+    "province_id": "",
+    "elective_subjects": "",
+    "score": ""
+}
+
+# 如果键不存在则创建，否则更新为空
+if not redis_db.get_key(test_uid):
+    redis_db.create_key(test_uid, empty_value)
+else:
+    redis_db.reset_value(test_uid)
+print(f"已设置测试Redis键 '{test_uid}' ，内容：{redis_db.get_key(test_uid)}")
 
 # 非流式测试
 url = 'http://127.0.0.1:5002/llm/askAgent'
-# data = {'content': '我叫什么名字？', 'history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
 
-# data = {'content': '2021年清华大学录取分数线是多少？', 'history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
-data = {'content': '浙江大学的录取分数线是多少？','history':['你好','你好,我是AI','我叫张三','你好,张三,你想要知道有关高考的哪些信息呢？']}
+# 定义请求数据
+requests_data = [
+    {'content': '请给出志愿填报建议', 'history': [], "uid": "test", "score": "", "elective_subjects": "", "province_id": ""},
+    {'content': '我考了595分', 'history': ['请给出志愿填报建议', '您的输入缺少以下信息：分数信息、省份信息和选考信息。请提供完整的分数、您所在的省份以及选考科目，以便我们继续处理。'], "uid": "test", "score": "", "elective_subjects": "", "province_id": ""},
+    {'content': '我来自浙江省', 'history': ['请给出志愿填报建议', '您的输入缺少以下信息：分数信息、省份信息和选考信息。请提供完整的分数、您所在的省份以及选考科目，以便我们继续处理。', '我考了595分', '您的输入缺少以下信息：省份信息和选考信息。请提供您所在的省份以及选考科目，以便我们继续处理。'], "uid": "test", "score": "", "elective_subjects": "", "province_id": ""},
+    {'content': '我选了理化生', 'history': ['请给出志愿填报建议', '您的输入缺少以下信息：分数信息、省份信息和选考信息。请提供完整的分数、您所在的省份以及选考科目，以便我们继续处理。', '我考了595分', '您的输入缺少以下信息：省份信息和选考信息。请提供您所在的省份以及选考科目，以便我们继续处理。', '我来自浙江省', '您的输入缺少选考信息。请提供您的选考科目，以便我们继续处理。'], "uid": "test", "score": "", "elective_subjects": "", "province_id": ""}
+]
 
-# data = {'content': '浙江理工大学的录取分数线是多少？', 'history':[]}
-
-response = requests.post(url, json=data)
-print(response.text)
-
-
-
-
+# 依次发起请求
+for data in requests_data:
+    response = requests.post(url, json=data)
+    print(response.text)
 
 # # 流式测试
 # url = 'http://127.0.0.1:5003/llm/askLlamaStream'

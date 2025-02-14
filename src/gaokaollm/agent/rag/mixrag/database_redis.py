@@ -50,13 +50,13 @@ class RedisDatabase:
         """
         更新指定 Redis 键的字段信息。
         如果键不存在则新建该键值对。
-        update_data 中的字段若有值不为 None，
+        update_data 中的字段若有值不为 None 且不为空字符串，
         则与 Redis 中已有值比对，不一致时进行更新。
         """
         key = self.generate_key(uid)
         if self.client.exists(key):
             for field, value in update_data.items():
-                if value is not None:
+                if value is not None and value != "":
                     new_value = ""
                     if field == "elective_subjects":
                         new_value = (

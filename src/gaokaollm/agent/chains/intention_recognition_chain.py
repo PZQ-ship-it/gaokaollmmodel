@@ -294,3 +294,49 @@ detailed_intention_recognition_missing_electives_template = ChatPromptTemplate.f
 def create_detailed_intention_recognition_missing_electives_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测选考信息是否缺失的链式调用 runnable"""
     return detailed_intention_recognition_missing_electives_template | llm | StrOutputParser()
+
+ask_for_info_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            你是一个擅长分析文本内容的专家，请严格检测输入中是否要求补全分数、省份或选考信息中的任何一项或多项。
+            若检测到以上要求，则输出“是”，否则输出“否”。
+            示例：
+            input: '您的输入缺少以下信息：分数信息、省份信息和选考信息。请提供完整的分数、您所在的省份以及选考科目，以便我们继续处理。'
+            output: '是'
+            input: '您的输入缺少分数信息，请提供完整的分数。'
+            output: '是'
+            input: '您的输入缺少省份信息，请提供您所在的省份。'
+            output: '是'
+            input: '您的输入缺少选考信息，请提供您的选考科目。'
+            output: '是'
+            input: '您的输入缺少分数和省份信息，请提供您的分数和所在的省份。'
+            output: '是'
+            input: '您的输入缺少分数和选考信息，请提供您的分数和选考科目。'
+            output: '是'
+            input: '您的输入缺少省份和选考信息，请提供您所在的省份和选考科目。'
+            output: '是'
+            input: '您的输入缺少分数、省份和选考信息，请提供您的分数、所在的省份和选考科目。'
+            output: '是'
+            input:'如果您需要进一步的帮助，比如具体的学校推荐或专业建议，请告诉我更多详细信息。'
+            output: '否'
+            input:'请问您具体想了解哪所学校的哪些专业的录取信息呢？这样我可以为您提供更详细的信息。如果您有特定的学校和专业名称，可以告诉我哦！'
+            output: '否'
+            """
+        ),
+        (
+            "user",
+            """
+            ## 当前用户输入:
+            {input}
+            ## 输出要求:
+            仅输出“是”或“否”，不允许其他内容。
+            """
+        ),
+    ]
+)
+
+def create_ask_for_info_classifier(llm: BaseLanguageModel) -> Runnable:
+    """返回检测选考信息是否缺失的链式调用 runnable"""
+    return ask_for_info_template | llm | StrOutputParser()
