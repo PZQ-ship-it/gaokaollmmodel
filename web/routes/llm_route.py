@@ -108,15 +108,13 @@ async def ask_agent():
 
     # 构造 Redis 键值对数据（缺失的字段默认填充为空）
     redis_data = {
-        "province_id": str(province_id),
-        "elective_subjects": elective_subjects,  # 允许前端传入 list 或字符串
-        "score": str(user_score)
+        "province_id": str(province_id) if province_id != "None" else "",
+        "elective_subjects": elective_subjects if elective_subjects != "None" else "",  # 允许前端传入 list 或字符串
+        "score": str(user_score) if user_score != "None" else ""
     }
     print("redis_data", redis_data)
 
-
     # 使用封装好的 RedisDatabase 进行操作
-
     redis_db = RedisDatabase()
     # 查看键值对
     print("get_key", redis_db.get_key(user_id))
