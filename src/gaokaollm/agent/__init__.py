@@ -497,6 +497,7 @@ def create_gaokao_agent(
             elif line.startswith('其他信息：'):
                 other_info = line[5:].strip()
         
+        score_results = None
         if university:
             if type == 'university_score':
                 score_results = db_manager.search_university_scores(
