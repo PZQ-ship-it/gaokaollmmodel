@@ -3,7 +3,7 @@ import redis
 from departed.chains import chain
 from departed.prompt_template import prompt
 from departed.llm_api import llm_api
-# from src.gaokaollm.utils.Logger import Logger
+from src.gaokaollm.utils.Logger import Logger
 from src.gaokaollm.utils.tools import preprocess_func_jieba_keyword_tfidf
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.agent import create_gaokao_agent
@@ -96,7 +96,7 @@ async def ask_agent():
         llm_truncation_config=llm_truncation_config)
     
     raw_data = request.json
-
+    Logger().info(raw_data)
     # 从工程后端获取的数据
     user_id = raw_data.get('uid')
     user_score = raw_data.get('score')
