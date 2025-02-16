@@ -365,7 +365,7 @@ def create_gaokao_agent(
         score = int(score_str) if score_str and score_str.isdigit() else None
         province = int(province_str) if province_str and province_str.isdigit() else None
         subjects_str = redis_info.get("elective_subjects", "")
-        subjects = [s.strip() for s in subjects_str.split(",")] if subjects_str else []
+        subjects = [s.strip().strip("'").strip('"') for s in subjects_str.split(",")] if subjects_str else []
         
         # 获取用户本次会话的所有输入
         all_user_inputs = get_all_user_inputs(state["messages"])
@@ -384,7 +384,7 @@ def create_gaokao_agent(
         # year 字段保持固定，其余从 Redis 和 filter_generator 获取
         year = 2024
         retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
-        # print("search_with_filters result:", retriever_dict)
+        print("search_with_filters result:", retriever_dict)
         if query_text_list is None or len(query_text_list) == 0:
             query_text = "大学"
         else:
@@ -421,7 +421,7 @@ def create_gaokao_agent(
             else:
                 label = "【可保底】"
             volunteer_list.append(f"第{i+1}志愿: {label}{item} ")
-        
+        print("volunteer_list:", volunteer_list)
         db_manager.close()
         return {
             "messages": [
