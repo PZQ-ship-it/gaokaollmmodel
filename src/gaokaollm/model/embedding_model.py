@@ -5,7 +5,7 @@ from src.gaokaollm.agent.config.settings import BGE_M3_PATH
 class CustomEmbeddings(Embeddings):
     model = BGEM3FlagModel(
         BGE_M3_PATH,
-        use_fp16=True,
+        # use_fp16=True,
     )
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:

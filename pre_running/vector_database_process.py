@@ -12,12 +12,10 @@ sys.path.insert(0, parent_path)
 sys.path.insert(1, grandparent_path)
 sys.path.insert(2, current_path)
 
-
 from src.gaokaollm.utils.tools import read_csv_and_store_document
 from src.gaokaollm.agent.rag.mixrag.database_faiss import VectorDatabaseConfig
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseTypeEnum
-
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
@@ -29,11 +27,6 @@ if __name__ == '__main__':
     data_list = read_csv_and_store_document(args.data_path)
     # data_list = data_list[0: 10]
     # print(len(data_list))
-
-    # database_config = VectorDatabaseConfig(
-    #     text_information_list=data_list,
-    #     vector_size=dim,
-    # )
 
     database_config = VectorDatabaseConfig(
         database_name="admission_scores_cn",  # 数据库名称

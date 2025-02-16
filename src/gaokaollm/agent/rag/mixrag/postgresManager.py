@@ -72,6 +72,10 @@ class DatabaseManager:
         self.embeddings = CustomEmbeddings()
 
     def search_with_filters(self, year, province, score, query_texts, subjects=None, top_k=30):
+        # 如果 query_texts 为 None，则赋值为空列表，避免后续报错
+        if query_texts is None or query_texts == "":
+            query_texts = [("好大学",1)]
+            
         # 1. 构造查询范围：min_score 在 [score-25, score+15]
         query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
         query = """

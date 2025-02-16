@@ -385,8 +385,10 @@ def create_gaokao_agent(
         year = 2024
         retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
         # print("search_with_filters result:", retriever_dict)
-        
-        query_text = " ".join([text for text, _ in query_text_list])
+        if query_text_list is None or len(query_text_list) == 0:
+            query_text = "大学"
+        else:
+            query_text = " ".join([text for text, _ in query_text_list])
         reranker = CustomReranker()
         rerank_dict = {}
         for seg in ["可冲击", "较稳妥", "可保底"]:
@@ -552,6 +554,7 @@ def create_gaokao_agent(
                 content="当前情况是" + last_message.additional_kwargs.get("not_support_function") + generate_not_support_prompt()
             )
             messages.append(hint_message)
+
         if (isinstance(last_message, HumanMessage)
         and last_message.additional_kwargs.get("info") is not None):
                 print("----缺少信息----\n", last_message.additional_kwargs.get("info"))
@@ -559,6 +562,7 @@ def create_gaokao_agent(
                     content="当前缺少的信息有" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
                 )
                 messages.append(hint_message)
+
         # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
             last_2th_message = state["messages"][-2]
@@ -569,13 +573,35 @@ def create_gaokao_agent(
                 )
                 messages.append(hint_message)
             messages.append(HumanMessage(content=state["user_input"]))
-
         # trunction
-        windowed_messages = (
-            trim_messages(messages, **asdict(llm_truncation_config))
-            if isinstance(llm_truncation_config, TruncationConfig)
-            else messages
-        )
+        # 根据不同情形选择不同的截断配置
+        trunc_config = None
+        last_message = messages[-1] if messages else None
+        if last_message:
+            if isinstance(last_message, HumanMessage) and (
+                last_message.additional_kwargs.get("safety") is not None or
+                last_message.additional_kwargs.get("not_support_function") is not None or
+                last_message.additional_kwargs.get("info") is not None
+            ):
+                # 提示信息情形：只保留最后的 hint_message
+                trunc_config = TruncationConfig(
+                    token_counter=len,      # 这里按消息条数计算
+                    max_tokens=1,
+                    strategy="last",
+                    allow_partial=False
+                )
+            elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and messages[-3].additional_kwargs.get("retriever") == "需要专门检索":
+                # 定制化回答情形：保留倒数第三条（系统消息）、倒数第二条的 hint_message 以及最后一次用户输入
+                trunc_config = TruncationConfig(
+                    token_counter=len,
+                    max_tokens=3,
+                    strategy="last",
+                    allow_partial=False
+                )
+        if trunc_config:
+            windowed_messages = trim_messages(messages, **asdict(trunc_config))
+        else:
+            windowed_messages = messages
 
         agent_output = await agent.ainvoke(
             {
