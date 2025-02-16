@@ -327,8 +327,11 @@ def create_gaokao_agent(
         private_info = state["private_info"]
         # 从 redis 中读取存储的其它关键词数据
         redis_info =redis_db.get_key(private_info)
-        score = int(redis_info.get("score", ""))
-        province = int(redis_info.get("province_id", ""))
+        score_str = redis_info.get("score", "")
+        province_str = redis_info.get("province_id", "")
+
+        score = int(score_str) if score_str and score_str.isdigit() else None
+        province = int(province_str) if province_str and province_str.isdigit() else None
         subjects_str = redis_info.get("elective_subjects", "")
         subjects = [s.strip() for s in subjects_str.split(",")] if subjects_str else []
         

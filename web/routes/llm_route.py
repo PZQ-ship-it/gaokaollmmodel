@@ -80,6 +80,8 @@ def ask_llama_stream():
 
 ######### Agent api  ##########
 # 非流式 agent
+######### Agent api  ##########
+# 非流式 agent
 @llm_route_bp.route('/askAgent', methods=['POST'])
 async def ask_agent():
     llm_truncation_config = TruncationConfig(
@@ -107,10 +109,13 @@ async def ask_agent():
     print("history", history)
 
     # 构造 Redis 键值对数据（缺失的字段默认填充为空）
+    def sanitize_value(value):
+        return "" if value in [None, "None", 'None', '', ""] else str(value)
+
     redis_data = {
-        "province_id": str(province_id) if province_id != "None" else "",
-        "elective_subjects": elective_subjects if elective_subjects != "None" else "",  # 允许前端传入 list 或字符串
-        "score": str(user_score) if user_score != "None" else ""
+        "province_id": sanitize_value(province_id),
+        "elective_subjects": sanitize_value(elective_subjects),  # 允许前端传入 list 或字符串
+        "score": sanitize_value(user_score)
     }
     print("redis_data", redis_data)
 
