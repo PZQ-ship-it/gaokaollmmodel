@@ -210,7 +210,7 @@ def create_gaokao_agent(
                 # 先用 gaokao_question_classification_classifier 判断高考问题类别
                 classification_res = await gaokao_question_classification_classifier.ainvoke({"user_input": user_input})
                 classification_res = classification_res.strip()
-                
+ 
                 # 假设：当分类结果为 "1" 时，需要检查缺失的三个字段
                 if classification_res == "1":
                     await handle_missing_keys(state, last_message, user_input)
@@ -221,14 +221,16 @@ def create_gaokao_agent(
                     return {"messages": [last_message]}
                 elif classification_res == "3":
                     # 分数线或位次
-                    last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                    score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
+                    if '是' in score_intention:
+                        last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                    elif '不支持' in score_intention:
+                        last_message.additional_kwargs["retriever"] = "不支持的功能"
+                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
+                    else:
+                        last_message.additional_kwargs["retriever"] = "需要普通检索"
                     return {"messages": [last_message]}
                 elif classification_res == "4":
-                    # 不支持的功能
-                    last_message.additional_kwargs["retriever"] = "不支持的功能"
-                    last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
-                    return {"messages": [last_message]}
-                elif classification_res == "5":
                     # 其他一般性问题
                     last_message.additional_kwargs["retriever"] = "需要普通检索"
                     return {"messages": [last_message]}
