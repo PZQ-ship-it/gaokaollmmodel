@@ -17,7 +17,7 @@ import asyncio
 
 from src.gaokaollm.utils.tools import concat_history_and_content
 
-# logger = Logger()
+logger = Logger()
 llm_route_bp = Blueprint('llm_route', __name__)
 admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
 
@@ -96,7 +96,7 @@ async def ask_agent():
         llm_truncation_config=llm_truncation_config)
     
     raw_data = request.json
-    Logger().info(raw_data)
+    logger.info(f"从工程后端获取的数据:{raw_data}")
     # 从工程后端获取的数据
     user_id = raw_data.get('uid')
     user_score = raw_data.get('score')

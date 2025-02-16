@@ -41,7 +41,7 @@ from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
-from src.gaokaollm.utils.Logger import logger
+# from src.gaokaollm.utils.Logger import get_logger
 from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
