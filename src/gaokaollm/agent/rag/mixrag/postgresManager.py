@@ -226,7 +226,7 @@ class DatabaseManager:
                     conditions.append("year = %s")
                     params.append(f"{year_num[0]}")
             
-            if university:
+            if university and "无" not in university:
                 conditions.append("university_name LIKE %s")
                 params.append(f"%{university}%")
                 
@@ -247,12 +247,14 @@ class DatabaseManager:
             results = self.cur.fetchall()
 
             # 如果结果为空，只使用大学名称进行搜索
-            if not results:
+            if not results and university and "无" not in university:
                 query = init_query + """
                 WHERE university_name LIKE %s
                 """
                 self.cur.execute(query, (f"%{university}%",))
                 results = self.cur.fetchall()
+            else:
+                pass
             
             
             # 如果有其他信息，使用向量相似度进行二次排序

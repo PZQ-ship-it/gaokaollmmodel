@@ -22,3 +22,6 @@ POSTGRES_DB = "gaokaodb"
 REDIS_HOST = 'localhost'
 REDIS_PORT = 6379
 REDIS_PASSWORD = 'gaokaollmmodel2024redis!'
+
+SCHOOL_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/school.txt"
+MAJOR_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/major.txt"

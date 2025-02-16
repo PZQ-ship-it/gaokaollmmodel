@@ -34,7 +34,7 @@ import pandas as pd
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER,REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier,create_ask_for_info_classifier 
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier,create_ask_for_info_classifier,create_close_question_classification_classifier,create_open_question_classification_classifier,create_score_question_classification_classifier 
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
@@ -49,6 +49,7 @@ from src.gaokaollm.agent.chains.university_score_chain import create_university_
 from src.gaokaollm.agent.chains.score_filter_chain import create_score_filter_generator
 from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_requirement_classifier
 from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+from src.gaokaollm.agent.rag.mixrag.entity import EntityManager  # 新增导入
 
 import langchain
 langchain.verbose = False
@@ -64,6 +65,10 @@ class agentState(TypedDict):
     private_info: str                           # private information
 
 redis_db = RedisDatabase()
+# 预加载学校、专业数据
+entity_manager = EntityManager()
+print(f"学校数量：{len(entity_manager.schools)}")
+print(f"专业数量：{len(entity_manager.majors)}")
 
 def create_gaokao_agent(
     llm: BaseLanguageModel,
@@ -93,6 +98,9 @@ def create_gaokao_agent(
     detailed_intention_recognition_with_fields_classifier = None
     ask_for_info_classifier = None
     gaokao_question_classification_classifier = None
+    close_question_classification_classifier = None
+    open_question_classification_classifier = None
+    score_question_classification_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
@@ -102,7 +110,9 @@ def create_gaokao_agent(
         detailed_intention_recognition_missing_electives_classifier = create_detailed_intention_recognition_missing_electives_classifier(llm)
         gaokao_question_classification_classifier=create_gaokao_question_classification_classifier(llm)
         ask_for_info_classifier=create_ask_for_info_classifier(llm)
-
+        close_question_classification_classifier=create_close_question_classification_classifier(llm)
+        open_question_classification_classifier=create_open_question_classification_classifier(llm)
+        score_question_classification_classifier=create_score_question_classification_classifier(llm)
     # sql_generator = None
     # if sql_generation:
     #     sql_generator = create_sql_generator(llm)
@@ -207,34 +217,54 @@ def create_gaokao_agent(
                 last_message.additional_kwargs["retriever"] = "不需要检索"
     
             elif "是" in intention_res:
-                # 先用 gaokao_question_classification_classifier 判断高考问题类别
-                classification_res = await gaokao_question_classification_classifier.ainvoke({"user_input": user_input})
-                classification_res = classification_res.strip()
- 
-                # 假设：当分类结果为 "1" 时，需要检查缺失的三个字段
-                if classification_res == "1":
-                    await handle_missing_keys(state, last_message, user_input)
-                    return {"messages": [last_message]}
-                elif classification_res == "2":
-                    # 选科要求
-                    last_message.additional_kwargs["retriever"] = "需要选科要求检索"
-                    return {"messages": [last_message]}
-                elif classification_res == "3":
-                    # 分数线或位次
-                    score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
-                    if '是' in score_intention:
-                        last_message.additional_kwargs["retriever"] = "需要分数线检索"
-                    elif '不支持' in score_intention:
-                        last_message.additional_kwargs["retriever"] = "不支持的功能"
-                        last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
-                    else:
+                # 使用 score_filter_generator 获取用户输入中的专业和学校名
+                filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
+                print("filter_result:", filter_result)
+                major = None
+                school = None
+                for line in filter_result.split('\n'):
+                    line = line.strip()
+                    if line.startswith('专业：'):
+                        major = line[3:].strip()
+                        if major == "无":
+                            major = None
+                    elif line.startswith('大学：'):
+                        school = line[3:].strip()
+                        if school == "无":
+                            school = None          
+                print("major:", major)
+                print("school:", school)
+                # 引入 EntityManager 进行查找
+                major_exists = entity_manager.major_exists(major) if major else False
+                school_exists = entity_manager.school_exists(school) if school else False
+                print("major_exists:", major_exists)
+                print("school_exists:", school_exists)
+                if major_exists or school_exists:
+                    close_question_classification_classifier_res = await close_question_classification_classifier.ainvoke({"user_input": user_input})
+                    print("close_question_classification_classifier_res:", close_question_classification_classifier_res)
+                    if close_question_classification_classifier_res == "1":
+                        # 选科要求
+                        last_message.additional_kwargs["retriever"] = "需要选科要求检索"
+                        print("选科要求检索")
+                        
+                    elif close_question_classification_classifier_res == "2":
+                        score_intention = await score_question_classification_classifier.ainvoke({"user_input": user_input})
+                        print("score_intention:", score_intention)
+                        if score_intention == "1":
+                            last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                            print("分数线检索")
+                        elif score_intention == "2":
+                            last_message.additional_kwargs["retriever"] = "不支持的功能"
+                            last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
+                            print("不支持的功能")
+                else:
+                    open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
+                    print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
+                    if open_question_classification_classifier_res == "1":
+                        await handle_missing_keys(state, last_message, user_input)         
+                    elif open_question_classification_classifier_res == "2":
                         last_message.additional_kwargs["retriever"] = "需要普通检索"
-                    return {"messages": [last_message]}
-                elif classification_res == "4":
-                    # 其他一般性问题
-                    last_message.additional_kwargs["retriever"] = "需要普通检索"
-                    return {"messages": [last_message]}
-                    
+            return {"messages": [last_message]}             
         return {"messages": []}
     
     async def handle_missing_keys(state: agentState, last_message, user_input):
@@ -302,8 +332,10 @@ def create_gaokao_agent(
         # 根据 private_info 检查结果选择检索类型
         if not missing_keys:
             last_message.additional_kwargs["retriever"] = "需要专门检索"
+            print("需要专门检索")
         else:
             last_message.additional_kwargs["retriever"] = "不需要检索"
+            print("不需要检索")
 
     # similarity retriever
     async def retriever_node(state: agentState):

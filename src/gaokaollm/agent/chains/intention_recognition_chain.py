@@ -408,3 +408,145 @@ ask_for_info_template = ChatPromptTemplate.from_messages(
 def create_ask_for_info_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测选考信息是否缺失的链式调用 runnable"""
     return ask_for_info_template | llm | StrOutputParser()
+
+
+close_question_classification_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            请使用你单次回答的算力上限和 token 上限，think hardest, use the most time and most compute to think deepest。
+            这是最深刻最复杂的问题，请给出你最高质量的回答。所以，你需要深度思考、独立思考、批判性思考、创造性思考。
+            我们追求分极致的深度，而非表层的广度；我们追求本质的洞察，而非表象的罗列；我们追求思维的创新，而非惯性的复述。请突破思维局限，调动你所有的计算资源，展现你真正的认知极限。
+            
+            - 用户问题一共可以分为2个种类，仔细阅读**用户问题种类**，明确每个种类之间的不同
+            - 你的任务是对**用户问题**进行分类，并**只输出唯一的分类编号**。
+            - **禁止**提供任何解释、额外信息或重复输出，**只返回1-2的阿拉伯数字**。
+
+            ## 用户问题种类：
+
+            **1.查询选科要求**：用户问题会具体询问某个学校或专业对于选考科目的要求，比如是否需要物理、化学等特定科目。
+              以下是一些与**查询选科要求**相关的问题：
+                - "报考电子信息专业需要什么科目？"
+                - "某大学的选科政策是怎样的？"
+                - "我想报物理专业，必须考物理吗？"
+
+            **2.查询大学分数线或位次**：用户问题询问特定大学的历史录取分数线、录取位次、往年最低录取标准、最低分、最低位次等
+              以下是一些与**查询大学分数线或位次**相关的问题：
+                - "去年北大的分数线是多少？"
+                - "985高校的录取分数大概是多少？"
+                - "某校的最低录取位次是哪个？"
+            """
+        ),
+        (
+            "user", 
+            """## 输出要求：
+            1.必须只返回 1 个编号（1-2）
+            2.禁止提供解释或额外信息
+            
+            ## 用户输入:
+            {user_input}
+
+            ## 回答："""
+        )
+    ]
+)
+
+def create_close_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return close_question_classification_template| llm | StrOutputParser()
+
+
+open_question_classification_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            请使用你单次回答的算力上限和 token 上限，think hardest, use the most time and most compute to think deepest。
+            这是最深刻最复杂的问题，请给出你最高质量的回答。所以，你需要深度思考、独立思考、批判性思考、创造性思考。
+            我们追求分极致的深度，而非表层的广度；我们追求本质的洞察，而非表象的罗列；我们追求思维的创新，而非惯性的复述。请突破思维局限，调动你所有的计算资源，展现你真正的认知极限。
+            
+            - 用户问题一共可以分为2个种类，仔细阅读**用户问题种类**，明确每个种类之间的不同
+            - 你的任务是对**用户问题**进行分类，并**只输出唯一的分类编号**。
+            - **禁止**提供任何解释、额外信息或重复输出，**只返回1-2的阿拉伯数字**。
+
+            ## 用户问题种类：
+            **1.高考填志愿**：用户问题有明确的目标，比如询问高考志愿填报策略、学校推荐、分数匹配等，问题通常基于考生的个人情况，包括高考分数、选科、兴趣爱好等因素。
+              以下是一些与**高考填报志愿**相关的问题：
+                - "如何选择大学专业？"
+                - "根据我的分数，可以报什么学校？"
+                - "如何避免填报志愿的常见错误？"
+                - "我录取省份是浙江，选科是物理、化学、生物，我想报计算机专业，请给予志愿填报建议"
+
+            **2.其他一般性问题**：不符合上述类别的，没有明确归属到上述分类的广泛性问题
+              以下是一些与**其他一般性问题**相关的问题：
+                - "高考难吗？"
+                - "高考心理压力如何调整？"
+                - "考不上怎么办？"
+            """
+        ),
+        (
+            "user", 
+            """## 输出要求：
+            1.必须只返回 1 个编号（1-2）
+            2.禁止提供解释或额外信息
+            
+            ## 用户输入:
+            {user_input}
+
+            ## 回答："""
+        )
+    ]
+)
+
+def create_open_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return open_question_classification_template| llm | StrOutputParser()
+
+score_question_classification_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            请使用你单次回答的算力上限和 token 上限，think hardest, use the most time and most compute to think deepest。
+            这是最深刻最复杂的问题，请给出你最高质量的回答。所以，你需要深度思考、独立思考、批判性思考、创造性思考。
+            我们追求分极致的深度，而非表层的广度；我们追求本质的洞察，而非表象的罗列；我们追求思维的创新，而非惯性的复述。请突破思维局限，调动你所有的计算资源，展现你真正的认知极限。
+            
+            - 用户问题一共可以分为2个种类，仔细阅读**用户问题种类**，明确每个种类之间的不同
+            - 你的任务是对**用户问题**进行分类，并**只输出唯一的分类编号**。
+            - **禁止**提供任何解释、额外信息或重复输出，**只返回1-2的阿拉伯数字**。
+
+            ## 用户问题种类：
+        
+            **1.查询大学、专业分数线或位次,以及能否被某大学、专业录取的问题**：用户问题询问特定大学或专业的历史录取分数线、录取位次、往年最低录取标准、最低分、最低位次，或者询问自己的分数是否可以被某大学或专业录取
+              以下是一些与**查询大学分数线或位次**相关的问题：
+                - "去年北大的分数线是多少？"
+                - "我考了600分，能上北大吗？"
+                - "我考了600分，能报考计算机专业吗？"
+                - "某校的最低录取位次是哪个？"
+
+            **2.查询大学、专业平均分、最高分、平均位次、最高位次**：用户问题询问特定大学或专业的历史录取最高分、平均分、最高位次、平均位次等
+                以下是一些与**查询大学平均分、最高分、平均位次、最高位次**相关的问题：
+                - "北大的最高分是多少？"
+                - "计算机的录取平均分数是多少？"
+                - "清华的录取最高位次是多少？"
+                - "某校的录取平均位次是多少？"
+            """
+        ),
+        (
+            "user", 
+            """## 输出要求：
+            1.必须只返回 1 个编号（1-2）
+            2.禁止提供解释或额外信息
+            
+            ## 用户输入:
+            {user_input}
+
+            ## 回答："""
+        )
+    ]
+)
+
+def create_score_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return score_question_classification_template| llm | StrOutputParser()
