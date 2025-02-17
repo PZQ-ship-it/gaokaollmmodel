@@ -550,3 +550,49 @@ score_question_classification_template = ChatPromptTemplate.from_messages(
 def create_score_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
     return score_question_classification_template| llm | StrOutputParser()
+
+
+close_question_detail_classification_template = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system", 
+            """
+            请使用你单次回答的算力上限和 token 上限，think hardest, use the most time and most compute to think deepest。
+            这是最深刻最复杂的问题，请给出你最高质量的回答。所以，你需要深度思考、独立思考、批判性思考、创造性思考。
+            我们追求分极致的深度，而非表层的广度；我们追求本质的洞察，而非表象的罗列；我们追求思维的创新，而非惯性的复述。请突破思维局限，调动你所有的计算资源，展现你真正的认知极限。
+            
+            - 用户问题一共可以分为2个种类，仔细阅读**用户问题种类**，明确每个种类之间的不同
+            - 你的任务是对**用户问题**进行分类，并**只输出唯一的分类编号**。
+            - **禁止**提供任何解释、额外信息或重复输出，**只返回1-2的阿拉伯数字**。
+
+            ## 用户问题种类：
+            **1.高考填志愿**：用户问题有明确的格式，必定包含专业偏好，必定询问志愿填报策略，比如询问如何选择大学专业、如何选择大学、如何选择专业、如何填报志愿等
+
+            **2.其他问题**：任何不同时包含上述两个必要条件的问题，都归入其他问题
+
+            ## 识别规则：
+            1. 高考填志愿问题必须同时包含专业偏好和志愿填报/选大学/选专业的推荐请求，缺一不可
+            2. 推荐请求包括但不限于：如何选择大学专业、如何选择大学、如何选择专业、如何填报志愿，一定是开放式的问题
+            4. 专业偏好的表述应该是“我想报考计算机专业”，“偏好计算机专业”而不是“我能报考计算机专业么”
+            3. 如果用户问题同时包含专业偏好和推荐请求，归入高考填志愿问题
+            4. 如果用户问题不同时包含专业偏好和推荐请求，归入其他问题
+
+            """
+        ),
+        (
+            "user", 
+            """## 输出要求：
+            1.必须只返回 1 个编号（1-2）
+            2.禁止提供解释或额外信息
+            
+            ## 用户输入:
+            {user_input}
+
+            ## 回答："""
+        )
+    ]
+)
+
+def create_close_question_detail_classification_classifier(llm: BaseLanguageModel) -> Runnable:
+    """return the detailed intention recognition chain runnable."""
+    return close_question_detail_classification_template| llm | StrOutputParser()

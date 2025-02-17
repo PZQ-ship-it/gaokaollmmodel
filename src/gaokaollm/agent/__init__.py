@@ -34,7 +34,7 @@ import pandas as pd
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER,REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
 from src.gaokaollm.agent.chains.safety_chain import create_safety_classifier
-from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier,create_ask_for_info_classifier,create_close_question_classification_classifier,create_open_question_classification_classifier,create_score_question_classification_classifier 
+from src.gaokaollm.agent.chains.intention_recognition_chain import create_intention_recognition_classifier,create_detailed_intention_recognition_classifier,create_gaokao_question_classification_classifier,create_detailed_intention_recognition_missing_score_classifier, create_detailed_intention_recognition_missing_province_classifier, create_detailed_intention_recognition_missing_electives_classifier,create_ask_for_info_classifier,create_close_question_classification_classifier,create_open_question_classification_classifier,create_score_question_classification_classifier,create_close_question_detail_classification_classifier 
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
@@ -101,6 +101,7 @@ def create_gaokao_agent(
     close_question_classification_classifier = None
     open_question_classification_classifier = None
     score_question_classification_classifier = None
+    close_question_detail_classification_classifier = None
     if intention_recognition:
         intention_recognition_classifier = create_intention_recognition_classifier(llm)
         detailed_intention_recognition_classifier = create_detailed_intention_recognition_classifier(llm)
@@ -113,6 +114,7 @@ def create_gaokao_agent(
         close_question_classification_classifier=create_close_question_classification_classifier(llm)
         open_question_classification_classifier=create_open_question_classification_classifier(llm)
         score_question_classification_classifier=create_score_question_classification_classifier(llm)
+        close_question_detail_classification_classifier=create_close_question_detail_classification_classifier(llm)
     # sql_generator = None
     # if sql_generation:
     #     sql_generator = create_sql_generator(llm)
@@ -240,6 +242,16 @@ def create_gaokao_agent(
                 print("major_exists:", major_exists)
                 print("school_exists:", school_exists)
                 if major_exists or school_exists:
+                    if major_exists and not school_exists :
+                        create_close_question_detail_classification_classifier_res = await close_question_detail_classification_classifier.ainvoke({"user_input": user_input})
+                        print("create_close_question_detail_classification_classifier_res:", create_close_question_detail_classification_classifier_res)
+                        if create_close_question_detail_classification_classifier_res == "1":
+                            await handle_missing_keys(state, last_message, user_input)  
+                            return {"messages": [last_message]}     
+                        elif create_close_question_detail_classification_classifier_res == "2":
+                            pass
+                    else:
+                        pass
                     close_question_classification_classifier_res = await close_question_classification_classifier.ainvoke({"user_input": user_input})
                     print("close_question_classification_classifier_res:", close_question_classification_classifier_res)
                     if close_question_classification_classifier_res == "1":
