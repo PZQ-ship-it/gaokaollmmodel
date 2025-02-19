@@ -92,6 +92,7 @@ async def ask_agent():
     llm = ChatOllama(model="qwen2.5:7b")
     agent = create_gaokao_agent(
         llm=llm,
+        core_llm=llm,
         main_database=admission_scores_database,
         llm_truncation_config=llm_truncation_config)
     

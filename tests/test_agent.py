@@ -9,8 +9,8 @@ if project_root not in sys.path:
 
 from src.gaokaollm.agent import create_gaokao_agent
 from langchain_core.messages import HumanMessage
-from langchain_ollama.llms import OllamaLLM
 from langchain_ollama import ChatOllama
+
 from langgraph.checkpoint.memory import MemorySaver
 from datetime import date
 import asyncio
@@ -19,15 +19,19 @@ from src.gaokaollm.utils.tools import save_class_help_to_log
 from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 
 async def main() -> None:
+    llm = None
     llm = ChatOllama(
         model="qwen2.5:7b",
         temperature=0.0
     )
-    core_llm = ChatOllama(
-        # model='deepseek-r1:14b',
-        model = "qwen2.5:7b",
-        temperature=0.0
-    )
+    # core_llm = ChatOllama(
+    #     # model='deepseek-r1:14b',
+    #     model = "qwen2.5:7b",
+    #     temperature=0.0
+    # )
+    
+
+    core_llm = llm
 
     checkpointer = None
     admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
