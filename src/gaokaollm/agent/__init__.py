@@ -591,7 +591,7 @@ def create_gaokao_agent(
             messages.append(HumanMessage(content=state["user_input"]))
         # trunction
         # 根据不同情形选择不同的截断配置
-        trunc_config = None
+        trunc_config = llm_truncation_config
         last_message = messages[-1] if messages else None
         if last_message:
             if isinstance(last_message, HumanMessage) and (

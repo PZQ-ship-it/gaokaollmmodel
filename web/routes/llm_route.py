@@ -11,6 +11,8 @@ from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 from langchain_core.messages import HumanMessage
 from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
+from src.gaokaollm.agent.config.settings import OPENAI_API_BASE, OPENAI_API_KEY, MODEL_NAME
 from langgraph.checkpoint.memory import MemorySaver
 from datetime import date
 import asyncio
@@ -84,18 +86,6 @@ def ask_llama_stream():
 # 非流式 agent
 @llm_route_bp.route('/askAgent', methods=['POST'])
 async def ask_agent():
-    llm_truncation_config = TruncationConfig(
-       token_counter=len,
-       max_tokens=100000,
-       start_on="human",
-    )
-    llm = ChatOllama(model="qwen2.5:7b")
-    agent = create_gaokao_agent(
-        llm=llm,
-        core_llm=llm,
-        main_database=admission_scores_database,
-        llm_truncation_config=llm_truncation_config)
-    
     raw_data = request.json
     logger.info(f"从工程后端获取的数据:{raw_data}")
     # 从工程后端获取的数据
@@ -103,11 +93,46 @@ async def ask_agent():
     user_score = raw_data.get('score')
     elective_subjects = raw_data.get('elective_subjects')
     province_id = raw_data.get('province_id')
-    content = raw_data.get('content')       # 用户输入
-    history = raw_data.get('history')       # 对话历史
+    content = raw_data.get('content')           # 用户输入
+    history = raw_data.get('history')           # 对话历史
+    agent_type = raw_data.get('agent_type')     
     print("user_id", user_id)
     print("content", content)
     print("history", history)
+
+    if agent_type == 0:
+        llm = ChatOllama(model="qwen2.5:7b",
+                        temperature=0.0)
+        core_llm = llm
+    elif agent_type == 1:
+        llm = ChatOpenAI(
+            openai_api_base = OPENAI_API_BASE,
+            openai_api_key = OPENAI_API_KEY,
+            model_name = MODEL_NAME,
+            temperature=0.01,
+            verbose=True,
+        )
+        core_llm = llm
+    elif agent_type == 2:
+        llm = ChatOllama(model="qwen2.5:7b",
+                         temperature=0.0)
+        core_llm = ChatOllama(model="deepseek-r1:14b",
+                              temperature=0.0)
+    else:
+        llm = ChatOllama(model="qwen2.5:7b",
+                        temperature=0.0)
+        core_llm = llm
+    
+    llm_truncation_config = TruncationConfig(
+       token_counter=len,
+       max_tokens=100000,
+       start_on="human",
+    )
+    agent = create_gaokao_agent(
+        llm=llm,
+        core_llm=core_llm,
+        main_database=admission_scores_database,
+        llm_truncation_config=llm_truncation_config)
 
     # 构造 Redis 键值对数据（缺失的字段默认填充为空）
     def sanitize_value(value):

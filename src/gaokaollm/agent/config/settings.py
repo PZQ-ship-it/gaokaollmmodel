@@ -25,3 +25,7 @@ REDIS_PASSWORD = 'gaokaollmmodel2024redis!'
 
 SCHOOL_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/school.txt"
 MAJOR_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/major.txt"
+
+OPENAI_API_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+OPENAI_API_KEY = "sk-c34e453855ab40119d73c61839451f15"
+MODEL_NAME = "qwen-turbo"
