@@ -176,14 +176,22 @@ def check_dir_and_make_if_not_exists(data_path) -> None:
 def preprocess_func_jieba_keyword_tfidf(text: str) -> List[str]:
     return jieba.analyse.extract_tags(text)
 
-def concat_history_and_content(history: List[str], content: str) -> str:
+def concat_history_and_content(history: List[dict], content: str) -> str:
     messages = []
-    for index, hist in enumerate(history):
-        if index % 2 == 0:
-            messages.append(HumanMessage(hist))
+    for hist in history:
+        hist = list(hist)
+        if hist[1] == 0:
+            messages.append(HumanMessage(hist[0]))
         else:
-            messages.append(AIMessage(hist))
+            messages.append(AIMessage(hist[0]))
     messages.append(HumanMessage(content))
+    
+    # for index, hist in enumerate(history):
+    #     if index % 2 == 0:
+    #         messages.append(HumanMessage(hist))
+    #     else:
+    #         messages.append(AIMessage(hist))
+    # messages.append(HumanMessage(content))
     return messages
 
 def save_class_help_to_log(class_obj):
