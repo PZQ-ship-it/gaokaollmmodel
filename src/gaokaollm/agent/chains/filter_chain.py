@@ -10,6 +10,8 @@ if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
 
+from src.gaokaollm.utils.tools import clean
+
 filter_template = ChatPromptTemplate.from_messages(
        [
         (
@@ -68,4 +70,4 @@ filter_template = ChatPromptTemplate.from_messages(
 
 def create_filter_generator(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable。"""
-    return filter_template | llm | StrOutputParser()
+    return filter_template | llm | StrOutputParser() | clean    # 加入clean函数后处理deepseek-r1

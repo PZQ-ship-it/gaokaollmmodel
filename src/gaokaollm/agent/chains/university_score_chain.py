@@ -9,7 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-
+from src.gaokaollm.utils.tools import clean
 university_score_template = ChatPromptTemplate.from_messages(
     [
         (
@@ -39,4 +39,4 @@ university_score_template = ChatPromptTemplate.from_messages(
 
 def create_university_score_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the university score classifier chain runnable."""
-    return university_score_template | llm | StrOutputParser()
+    return university_score_template | llm | StrOutputParser() | clean

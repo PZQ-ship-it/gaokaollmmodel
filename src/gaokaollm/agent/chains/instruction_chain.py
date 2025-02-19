@@ -9,7 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-    
+from src.gaokaollm.utils.tools import clean  
 instruction_template = ChatPromptTemplate.from_messages(
     [
         (
@@ -30,5 +30,5 @@ instruction_template = ChatPromptTemplate.from_messages(
 )
 # llm answer user question
 def create_agent(llm: BaseLanguageModel):
-    return instruction_template | llm | StrOutputParser()
+    return instruction_template | llm | StrOutputParser() | clean
 

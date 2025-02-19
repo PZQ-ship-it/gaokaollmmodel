@@ -9,7 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-    
+from src.gaokaollm.utils.tools import clean      
 # intent detection
 intention_recognition_template = ChatPromptTemplate.from_messages(
     [
@@ -32,7 +32,7 @@ intention_recognition_template = ChatPromptTemplate.from_messages(
 )
 def create_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable."""
-    return intention_recognition_template | llm | StrOutputParser()
+    return intention_recognition_template | llm | StrOutputParser() | clean
 
 detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
     [
@@ -59,7 +59,7 @@ detailed_intention_recognition_template = ChatPromptTemplate.from_messages(
 
 def create_detailed_intention_recognition_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return detailed_intention_recognition_template | llm | StrOutputParser()
+    return detailed_intention_recognition_template | llm | StrOutputParser() | clean
 
 # 新增的 Template 2
 detailed_intention_recognition_with_fields_template = ChatPromptTemplate.from_messages(
@@ -141,7 +141,7 @@ detailed_intention_recognition_with_fields_template = ChatPromptTemplate.from_me
 
 def create_detailed_intention_recognition_with_fields_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return detailed_intention_recognition_with_fields_template | llm | StrOutputParser()
+    return detailed_intention_recognition_with_fields_template | llm | StrOutputParser() | clean
 
 
 gaokao_question_classification_template = ChatPromptTemplate.from_messages(
@@ -281,7 +281,7 @@ gaokao_question_classification_template = ChatPromptTemplate.from_messages(
 
 def create_gaokao_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return gaokao_question_classification_template| llm | StrOutputParser()
+    return gaokao_question_classification_template| llm | StrOutputParser() | clean
 
 
 # 新增：针对缺少项的三个检测模板
@@ -309,7 +309,7 @@ detailed_intention_recognition_missing_score_template = ChatPromptTemplate.from_
 
 def create_detailed_intention_recognition_missing_score_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测分数字段是否缺失的链式调用 runnable"""
-    return detailed_intention_recognition_missing_score_template | llm | StrOutputParser()
+    return detailed_intention_recognition_missing_score_template | llm | StrOutputParser() | clean
 
 
 # 模板2：检测省份信息是否缺失
@@ -335,7 +335,7 @@ detailed_intention_recognition_missing_province_template = ChatPromptTemplate.fr
 
 def create_detailed_intention_recognition_missing_province_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测省份信息是否缺失的链式调用 runnable"""
-    return detailed_intention_recognition_missing_province_template | llm | StrOutputParser()
+    return detailed_intention_recognition_missing_province_template | llm | StrOutputParser() | clean
 
 
 # 模板3：检测选考信息是否缺失
@@ -361,7 +361,7 @@ detailed_intention_recognition_missing_electives_template = ChatPromptTemplate.f
 
 def create_detailed_intention_recognition_missing_electives_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测选考信息是否缺失的链式调用 runnable"""
-    return detailed_intention_recognition_missing_electives_template | llm | StrOutputParser()
+    return detailed_intention_recognition_missing_electives_template | llm | StrOutputParser() | clean
 
 ask_for_info_template = ChatPromptTemplate.from_messages(
     [
@@ -407,7 +407,7 @@ ask_for_info_template = ChatPromptTemplate.from_messages(
 
 def create_ask_for_info_classifier(llm: BaseLanguageModel) -> Runnable:
     """返回检测选考信息是否缺失的链式调用 runnable"""
-    return ask_for_info_template | llm | StrOutputParser()
+    return ask_for_info_template | llm | StrOutputParser() | clean
 
 
 close_question_classification_template = ChatPromptTemplate.from_messages(
@@ -454,7 +454,7 @@ close_question_classification_template = ChatPromptTemplate.from_messages(
 
 def create_close_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return close_question_classification_template| llm | StrOutputParser()
+    return close_question_classification_template| llm | StrOutputParser() | clean
 
 
 open_question_classification_template = ChatPromptTemplate.from_messages(
@@ -501,7 +501,7 @@ open_question_classification_template = ChatPromptTemplate.from_messages(
 
 def create_open_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return open_question_classification_template| llm | StrOutputParser()
+    return open_question_classification_template| llm | StrOutputParser() | clean
 
 score_question_classification_template = ChatPromptTemplate.from_messages(
     [
@@ -549,7 +549,7 @@ score_question_classification_template = ChatPromptTemplate.from_messages(
 
 def create_score_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return score_question_classification_template| llm | StrOutputParser()
+    return score_question_classification_template| llm | StrOutputParser() | clean
 
 
 close_question_detail_classification_template = ChatPromptTemplate.from_messages(
@@ -595,4 +595,4 @@ close_question_detail_classification_template = ChatPromptTemplate.from_messages
 
 def create_close_question_detail_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return close_question_detail_classification_template| llm | StrOutputParser()
+    return close_question_detail_classification_template| llm | StrOutputParser() | clean

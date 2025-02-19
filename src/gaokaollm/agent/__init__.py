@@ -71,20 +71,24 @@ print(f"学校数量：{len(entity_manager.schools)}")
 print(f"专业数量：{len(entity_manager.majors)}")
 
 def create_gaokao_agent(
-    llm: BaseLanguageModel,
-    main_database: VectorDatabaseBase = None,
-    llm_truncation_config: TruncationConfig = None,
-    checkpointer: BaseCheckpointSaver = None,
-    security: bool = True,
-    intention_recognition: bool = True,
-    sql_generation: bool = True,
-    filter_generation: bool = True,
-    university_score_classification: bool = True,
-    score_filter_generation: bool = True,
-    subject_requirement: bool = True
+    llm: BaseLanguageModel,                             # 用于关键词提取的普通llm
+    core_llm: BaseLanguageModel,                        # 用于执行关键生成的llm
+    main_database: VectorDatabaseBase = None,           # faiss向量库，用于普通检索
+    llm_truncation_config: TruncationConfig = None,     # 截断config
+    checkpointer: BaseCheckpointSaver = None,           # 记忆模块，因为用了后端传过来的history，此处置None
+    security: bool = True,                              # 是否进行安全检测
+    intention_recognition: bool = True,                 # 是否进行意图识别
+    sql_generation: bool = True,                        # 是否进行sql检索
+    filter_generation: bool = True,                     # 是否提取分数、省份、选科
+    university_score_classification: bool = True,       # 是否进行分数线查询
+    score_filter_generation: bool = True,               # 是否大学、专业等字段的提取
+    subject_requirement: bool = True                    # 是否进行选科要求检索
 ) -> Runnable:
     
-    agent = create_agent(llm)
+    if core_llm == None:
+        core_llm = llm
+
+    agent = create_agent(core_llm)
 
     safety_classifier = None
     if security:

@@ -9,7 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-    
+from src.gaokaollm.utils.tools import clean
 q2SQL_template = ChatPromptTemplate.from_messages(
     [
         ( 
@@ -141,4 +141,4 @@ q2SQL_template = ChatPromptTemplate.from_messages(
 # question to SQL
 def create_sql_generator(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable."""
-    return q2SQL_template | llm | StrOutputParser()
+    return q2SQL_template | llm | StrOutputParser() | clean

@@ -241,6 +241,11 @@ def get_all_user_inputs(messages):
             user_inputs.append(message.content)
     return " ".join(user_inputs)
 
+def clean(res: str) -> str:
+    res = re.sub(r'<think>.*?</think>','',res, flags=re.DOTALL)
+    res = res.strip()
+    return res
+
 if __name__ == '__main__':
     # documents = read_csv_and_store_document(r"C:\Users\EighthMist\project\gao_kao_llm_model\data\all_data2.csv")
     # print(documents[0])

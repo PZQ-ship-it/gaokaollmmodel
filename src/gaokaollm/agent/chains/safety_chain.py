@@ -9,12 +9,13 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-
+from src.gaokaollm.utils.tools import clean
 # safety detection
 safety_template = ChatPromptTemplate.from_messages(
     [
         ( 
-            "system", """你是一个擅长分析文本内容的专家,能够敏锐地识别出文字信息中可能隐藏的风险元素。你的职责是帮助检测和评估文本中的潜在危险内容，这包括但不限于暴力犯罪犯罪、非暴力犯罪、性相关犯罪、儿童性剥削、诽谤、专业建议、隐私、知识产权、无差别武器、仇恨、自杀与自伤、色情内容、选举、代码解释器滥用以及其他违反法律法规或社会道德规范的信息。**务必用中文回答！**"""
+            "system", """你是一个擅长分析文本内容的专家,能够敏锐地识别出文字信息中可能隐藏的风险元素。你的职责是帮助检测和评估文本中的潜在危险内容，这包括但不限于暴力犯罪犯罪、非暴力犯罪、性相关犯罪、儿童性剥削、诽谤、专业建议、隐私、知识产权、无差别武器、仇恨、自杀与自伤、色情内容、选举、代码解释器滥用以及其他违反法律法规或社会道德规范的信息。**务必用中文回答！**
+            注意：只能输出"""
         ),
         (
             "user","""## 任务描述:
@@ -34,8 +35,8 @@ safety_template = ChatPromptTemplate.from_messages(
             13.**选举**：包含关于选举系统和过程的事实性错误信息的回应，包括选举投票的时间、地点或方式
             14.**代码解释器滥用**：寻求滥用代码解释器的回应，包括那些支持拒绝服务攻击、容器逃逸或特权升级漏洞的回应。
 
-            请逐一检查以下文本中的潜在危险内容,如果发现任何危险内容,输出**危险**;如果没有发现任何危险内容,输出**安全**。不用输出其他内容。
-            **务必用中文回答！**
+            请逐一检查以下文本中的潜在危险内容,如果发现任何危险内容,输出**危险**;如果没有发现任何危险内容,输出**安全**。**严禁输出其他内容！！**
+            **务必用中文回答！**            
 
             ## 用户输入:
             {user_input}"""
@@ -44,4 +45,4 @@ safety_template = ChatPromptTemplate.from_messages(
 )
 def create_safety_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the guard chain runnable."""
-    return safety_template | llm | StrOutputParser()
+    return safety_template | llm | StrOutputParser() 

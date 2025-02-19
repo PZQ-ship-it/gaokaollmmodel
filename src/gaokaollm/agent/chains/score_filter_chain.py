@@ -8,7 +8,7 @@ from langchain_core.prompts import ChatPromptTemplate
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseLanguageModel
     from langchain_core.runnables import Runnable
-
+from src.gaokaollm.utils.tools import clean
 score_filter_template = ChatPromptTemplate.from_messages(
     [
         (
@@ -46,4 +46,4 @@ score_filter_template = ChatPromptTemplate.from_messages(
 
 def create_score_filter_generator(llm: BaseLanguageModel) -> Runnable:
     """return the score filter generator chain runnable."""
-    return score_filter_template | llm | StrOutputParser() 
+    return score_filter_template | llm | StrOutputParser() | clean

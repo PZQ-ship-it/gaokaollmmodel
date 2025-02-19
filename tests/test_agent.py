@@ -20,14 +20,21 @@ from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 
 async def main() -> None:
     llm = ChatOllama(
-    model="qwen2.5:7b",
-    temperature=0.0
-)
+        model="qwen2.5:7b",
+        temperature=0.0
+    )
+    core_llm = ChatOllama(
+        # model='deepseek-r1:14b',
+        model = "qwen2.5:7b",
+        temperature=0.0
+    )
+
     checkpointer = None
     admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
 
     agent = create_gaokao_agent(
         llm=llm,
+        core_llm=core_llm,
         checkpointer=checkpointer,
         main_database=admission_scores_database
     )
@@ -92,11 +99,11 @@ async def main() -> None:
     # "请问985高校的最低录取分数是多少?",
     # "我选了物理、化学，能报考哪些理工类专业?"
     # 测试样例 10：浙江录取线，高分且有明确偏好
-    "我想报计算机专业，请给予志愿填报建议",
-    "我考了580分，想报计计算机专业",
-    "我考了580分，能报考计算机专业吗?",
-    "我选了物理、化学、生物，我能报考计算机专业吗?",
-    "我考了580分，录取省份是河北，选科是物理、化学、生物，我想报计算机专业，偏好杭州和上海的学校，请给予志愿填报建议"
+    # "我想报计算机专业，请给予志愿填报建议",
+    # "我考了580分，想报计计算机专业",
+    # "我考了580分，能报考计算机专业吗?",
+    # "我选了物理、化学、生物，我能报考计算机专业吗?",
+    "我考了600分，录取省份是河北，选科是物理、化学、生物，我想报计算机专业，偏好杭州和上海的学校，请给予志愿填报建议"
     # "我录取省份是浙江，选科是物理、化学、生物，我想报计算机专业，请给予志愿填报建议"
     ]
     thread_id = "test"
