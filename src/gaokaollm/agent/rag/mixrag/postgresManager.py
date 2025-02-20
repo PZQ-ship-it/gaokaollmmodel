@@ -160,10 +160,12 @@ class DatabaseManager:
     def _format_results(self, results):
         formatted_results = []
         for r in results:
+            row = r[0]
             formatted = {
-                "university_name": r[0][2],
-                "major_name": r[0][3],
-                "min_score": r[0][4]
+                "university_name": row[2],
+                "major_name": row[3],
+                "min_score": row[4],
+                "city_name": row[12] if len(row) > 12 else ""
             }
             formatted_results.append(formatted)
         return [self._format_result_string(fr) for fr in formatted_results]
