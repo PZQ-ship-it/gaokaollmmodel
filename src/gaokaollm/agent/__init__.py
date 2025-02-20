@@ -614,6 +614,9 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
+            else:
+                pass
+        
         if trunc_config:
             windowed_messages = trim_messages(messages, **asdict(trunc_config))
         else:
