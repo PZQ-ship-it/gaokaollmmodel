@@ -136,30 +136,33 @@ async def ask_agent():
 
     # 构造 Redis 键值对数据（缺失的字段默认填充为空）
     def sanitize_value(value):
-        return "" if value in [None, "None", 'None', '', ""] else str(value)
-
+        return "" if value in [None, "None", '', ""] else str(value)
+    
+    def sanitize_time(value):
+        return "" if value is None else str(value)
+    
     redis_data = {
         "province_id": sanitize_value(province_id),
         "elective_subjects": sanitize_value(elective_subjects),  # 允许前端传入 list 或字符串
         "score": sanitize_value(user_score)
     }
-    # 提取 update_time 字段
-    update_time_in = sanitize_value(raw_data.get('update_time'))
+    # 提取 update_time 字段（注意，该字段传入为 long 类型，转换为字符串后存储与对比）
+    update_time_in = sanitize_time(raw_data.get('update_time'))
     redis_data["update_time"] = update_time_in
     print("redis_data", redis_data)
-
+    
     # 使用封装好的 RedisDatabase 进行操作
     redis_db = RedisDatabase()
     current_data = redis_db.get_key(user_id)
     print("get_key", current_data)
-
-    # 仅当传来的 update_time 字段不为空且与 redis 中对应字段不同，或者redis中没有数据时，才更新
+    
+    # 仅当传来的 update_time 字段不为空且与 redis 中对应字段不同，或者 redis 中没有数据时，才更新
     need_update = False
     if not current_data:
         need_update = True
     elif update_time_in and (("update_time" not in current_data) or (current_data.get("update_time") != update_time_in)):
         need_update = True
-
+    
     if need_update:
         redis_db.update_key(user_id, redis_data)
         print("Updated Redis data.")
