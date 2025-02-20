@@ -30,7 +30,8 @@ class RedisDatabase:
         {
           "province_id": "省份ID",
           "elective_subjects": "选考科目，用逗号隔开，例如：物理, 化学, 生物",
-          "score": "分数"
+          "score": "分数",
+          "update_time": "更新时间"
         }
         如果数据中缺失字段，则默认填充为空字符串。
         """
@@ -42,33 +43,32 @@ class RedisDatabase:
                 if isinstance(data.get("elective_subjects", []), list)
                 else str(data.get("elective_subjects", ""))
             ),
-            "score": str(data.get("score", ""))
+            "score": str(data.get("score", "")),
+            "update_time": str(data.get("update_time", ""))  # Added update_time field
         }
         return self.client.hmset(key, complete_data)
 
     def update_key(self, uid: str, update_data: dict) -> bool:
         """
         更新指定 Redis 键的字段信息。
-        如果键不存在则新建该键值对。
-        update_data 中的字段若有值不为 None 且不为空字符串，
-        则与 Redis 中已有值比对，不一致时进行更新。
+        如果键存在则新建该键值对。
+        只有当传入字段对应的 value 不为空时才进行更新，其他情况下保持原值。
+        前端允许传入 elective_subjects 字段时，可以是 list 或字符串类型。
         """
         key = self.generate_key(uid)
         if self.client.exists(key):
             for field, value in update_data.items():
                 if value is not None and value != "":
-                    new_value = ""
                     if field == "elective_subjects":
-                        new_value = (
-                            ", ".join(value)
-                            if isinstance(value, list)
-                            else str(value)
-                        )
+                        if isinstance(value, list):
+                            new_value = ", ".join(value)
+                        elif isinstance(value, str):
+                            new_value = value
+                        else:
+                            new_value = str(value)
                     else:
                         new_value = str(value)
-                    current_value = self.client.hget(key, field)
-                    if current_value != new_value:
-                        self.client.hset(key, field, new_value)
+                    self.client.hset(key, field, new_value)
             return True
         else:
             return self.create_key(uid, update_data)

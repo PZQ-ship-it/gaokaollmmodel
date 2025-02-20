@@ -53,16 +53,16 @@ async def main() -> None:
     redis_db = RedisDatabase()
     test_uid = "test"
     empty_value = {
-        "province_id": "",
-        "elective_subjects": "",
-        "score": ""
+        "province_id": "3",
+        "elective_subjects": "物理, 生物, 政治",
+        "score": "666"
     }
 
     # 如果键不存在则创建，否则更新为空
     if not redis_db.get_key(test_uid):
         redis_db.create_key(test_uid, empty_value)
     else:
-        redis_db.reset_value(test_uid)
+        redis_db.update_key(test_uid, empty_value)
     print(f"已设置测试Redis键 '{test_uid}' ，内容：{redis_db.get_key(test_uid)}")
     
     private_info = test_uid
@@ -113,14 +113,14 @@ async def main() -> None:
     # "我考了580分，想报计计算机专业",
     # "我考了580分，能报考计算机专业吗?",
     # "我选了物理、化学、生物，我能报考计算机专业吗?",
-    "我考了600分，录取省份是河北，选科是物理、化学、生物，我想报计算机专业，偏好杭州和上海的学校，请给予志愿填报建议"
+    "我考了600分，录取省份是浙江，选科是历史、地理、政治，我想报计算机专业，偏好杭州和上海的学校，请给予志愿填报建议"
     # "我录取省份是浙江，选科是物理、化学、生物，我想报计算机专业，请给予志愿填报建议"
     ]
     thread_id = "test"
     # 打印测试样例
     for i, case in enumerate(test_cases, 1):
-        redis_db.reset_value(test_uid)
-        print(f"已重置测试Redis键 '{test_uid}' ，内容：{redis_db.get_key(test_uid)}")
+        # redis_db.reset_value(test_uid)
+        # print(f"已重置测试Redis键 '{test_uid}' ，内容：{redis_db.get_key(test_uid)}")
         print("private_info:",private_info)
         print(f"测试样例 {i}: {case}")
         message = HumanMessage(content=case)

@@ -143,16 +143,30 @@ async def ask_agent():
         "elective_subjects": sanitize_value(elective_subjects),  # 允许前端传入 list 或字符串
         "score": sanitize_value(user_score)
     }
+    # 提取 update_time 字段
+    update_time_in = sanitize_value(raw_data.get('update_time'))
+    redis_data["update_time"] = update_time_in
     print("redis_data", redis_data)
 
     # 使用封装好的 RedisDatabase 进行操作
     redis_db = RedisDatabase()
-    # 查看键值对
-    print("get_key", redis_db.get_key(user_id))
+    current_data = redis_db.get_key(user_id)
+    print("get_key", current_data)
 
-    # 更新键值对（不存在时会新建）
-    redis_db.update_key(user_id, redis_data)
-    print("get_key", redis_db.get_key(user_id))
+    # 仅当传来的 update_time 字段不为空且与 redis 中对应字段不同，或者redis中没有数据时，才更新
+    need_update = False
+    if not current_data:
+        need_update = True
+    elif update_time_in and (("update_time" not in current_data) or (current_data.get("update_time") != update_time_in)):
+        need_update = True
+
+    if need_update:
+        redis_db.update_key(user_id, redis_data)
+        print("Updated Redis data.")
+    else:
+        print("No update required for Redis data.")
+    print("get_key after update", redis_db.get_key(user_id))
+
     # 获取私有信息（后续 agent 内部使用，不加入上下文）
     private_info = user_id
     print("private_info", private_info)
