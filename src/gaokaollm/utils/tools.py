@@ -180,7 +180,7 @@ def concat_history_and_content(history: List[dict], content: str) -> str:
     messages = []
     for hist in history:
         hist = list(hist)
-        if hist[1] == 0:
+        if hist[1] == '0':
             messages.append(HumanMessage(hist[0]))
         else:
             messages.append(AIMessage(hist[0]))
