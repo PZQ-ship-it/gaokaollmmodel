@@ -125,7 +125,7 @@ async def ask_agent():
     
     llm_truncation_config = TruncationConfig(
        token_counter=len,
-       max_tokens=100000,
+       max_tokens=10000,
        start_on="human",
     )
     agent = create_gaokao_agent(
