@@ -179,11 +179,13 @@ def preprocess_func_jieba_keyword_tfidf(text: str) -> List[str]:
 def concat_history_and_content(history: List[dict], content: str) -> str:
     messages = []
     for hist in history:
-        hist = list(hist)
-        if hist[1] == '0':
-            messages.append(HumanMessage(hist[0]))
+        message = list(hist.keys())[0]
+        message_type = list(hist.values())[0]
+
+        if message_type == '0':
+            messages.append(HumanMessage(message))
         else:
-            messages.append(AIMessage(hist[0]))
+            messages.append(AIMessage(message))
     messages.append(HumanMessage(content))
     
     # for index, hist in enumerate(history):
