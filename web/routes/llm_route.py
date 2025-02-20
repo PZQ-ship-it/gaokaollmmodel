@@ -147,7 +147,7 @@ async def ask_agent():
         "score": sanitize_value(user_score)
     }
     # 提取 update_time 字段（注意，该字段传入为 long 类型，转换为字符串后存储与对比）
-    update_time_in = sanitize_time(raw_data.get('update_time'))
+    update_time_in = sanitize_time(raw_data.get('user_info_update_at'))
     redis_data["update_time"] = update_time_in
     print("redis_data", redis_data)
     
