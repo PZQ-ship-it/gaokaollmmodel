@@ -345,6 +345,7 @@ def create_gaokao_agent(
         redis_info = redis_db.get_key(private_info)
         missing_keys = [key for key in required_keys if not redis_info.get(key)]
         print("missing_keys after update:", missing_keys)
+        print("redis_info after update:", redis_info)
         # 根据 private_info 检查结果选择检索类型
         if not missing_keys:
             last_message.additional_kwargs["retriever"] = "需要专门检索"
@@ -437,7 +438,7 @@ def create_gaokao_agent(
             else:
                 label = "【可保底】"
             volunteer_list.append(f"第{i+1}志愿: {label}{item} ")
-        print("volunteer_list:", volunteer_list)
+        print("重排序后志愿列表:", volunteer_list)
         db_manager.close()
         return {
             "messages": [
@@ -621,6 +622,7 @@ def create_gaokao_agent(
             windowed_messages = trim_messages(messages, **asdict(trunc_config))
         else:
             windowed_messages = messages
+        print("windowed_messages:", windowed_messages)
 
         agent_output = await agent.ainvoke(
             {
