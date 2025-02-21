@@ -641,11 +641,14 @@ def create_gaokao_agent(
                 )
             else:
                 pass
+        else:
+            pass
         
         if trunc_config:
             windowed_messages = trim_messages(messages, **asdict(trunc_config))
         else:
             windowed_messages = messages
+            
         print("windowed_messages:", windowed_messages)
 
         agent_output = await agent.ainvoke(
