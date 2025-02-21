@@ -4,6 +4,7 @@ from datetime import date  # noqa: TCH003
 from typing import TYPE_CHECKING, Callable, Literal
 from uuid import uuid4
 import re,json
+import random
 from langchain_core.messages import (
     BaseMessage,
     AIMessage,
@@ -429,7 +430,7 @@ def create_gaokao_agent(
         fallback_list = final_output["可保底"]
         
         # 半随机生成1-9志愿排序
-        import random
+        
         random.shuffle(stable_list)
         random.shuffle(impact_list)
         random.shuffle(fallback_list)
