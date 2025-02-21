@@ -617,7 +617,7 @@ def create_gaokao_agent(
         trunc_config = llm_truncation_config
         last_message = messages[-1] if messages else None
         if last_message:
-            if isinstance(last_message, HumanMessage) and (
+            if isinstance(last_message, SystemMessage) and (
                 last_message.additional_kwargs.get("safety") is not None or
                 last_message.additional_kwargs.get("not_support_function") is not None or
                 last_message.additional_kwargs.get("info") is not None
@@ -630,12 +630,12 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and messages[-3].additional_kwargs.get("retriever") == "需要专门检索":
+            elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and messages[-4].additional_kwargs.get("retriever") == "需要专门检索":
                 # 定制化回答情形：保留系统消息、 以及最后一次用户输入
                 print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
-                    max_tokens=2,
+                    max_tokens=3,
                     strategy="last",
                     allow_partial=False
                 )
