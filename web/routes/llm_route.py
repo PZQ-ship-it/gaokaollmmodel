@@ -176,6 +176,7 @@ async def ask_agent():
 
     # 拼接历史和用户问题
     messages = concat_history_and_content(history, content)
+    print("messages after concat:", messages)
     _input = {
         "messages": messages,
         "private_info": private_info  # 私有信息，仅供内部处理
