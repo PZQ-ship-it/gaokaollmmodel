@@ -14,7 +14,7 @@ from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASS
 logger = logging.getLogger(__name__)
 
 def validate_subjects(subject_req: str, user_subjects: list[str]) -> bool:
-    srs = subject_req.split('，')
+    srs = re.split(r'[，,]', subject_req)
     # print(f"[DEBUG] Original: '{subject_req}', Stripped: '{srs}'")
 
     if srs == "" or srs == "不限":

@@ -308,9 +308,10 @@ def create_gaokao_agent(
                 score = ""
             redis_db.update_key(private_info, {"score": score})
             info_msgs += ("" if score else ";分数字段提取失败")
-        else:
+        elif "否" in cls_res and "score" in missing_keys:
             info_msgs += ";缺少分数信息"
-
+        else:
+            pass
     # if "province_id" in missing_keys:
         cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
@@ -321,8 +322,10 @@ def create_gaokao_agent(
                 province = ""
             redis_db.update_key(private_info, {"province_id": province})
             info_msgs += ("" if province else ";省份信息提取失败")
-        else:
+        elif "否" in cls_res and "province_id" in missing_keys:
             info_msgs += ";缺少省份信息"
+        else:
+            pass    
 
     # if "elective_subjects" in missing_keys:
         cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
@@ -334,8 +337,10 @@ def create_gaokao_agent(
                 subjects = ""
             redis_db.update_key(private_info, {"elective_subjects": subjects})
             info_msgs += ("" if subjects else ";选考信息提取失败")
-        else:
+        elif "否" in cls_res and "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
+        else:
+            pass
     
         if info_msgs:
             print("info_msgs:", info_msgs)
