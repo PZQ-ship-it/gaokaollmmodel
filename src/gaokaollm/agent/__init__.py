@@ -618,9 +618,9 @@ def create_gaokao_agent(
         last_message = messages[-1] if messages else None
         if last_message:
             if isinstance(last_message, SystemMessage) and (
-                last_message.additional_kwargs.get("safety") is not None or
-                last_message.additional_kwargs.get("not_support_function") is not None or
-                last_message.additional_kwargs.get("info") is not None
+                messages[-2].additional_kwargs.get("safety") is not None or
+                messages[-2].additional_kwargs.get("not_support_function") is not None or
+                messages[-2].additional_kwargs.get("info") is not None
             ):
                 print("安全问题、不支持的功能、缺少信息情形：保留用户输入")
                 # hint_message 不计入 保留用户输入
