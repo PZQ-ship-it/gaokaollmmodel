@@ -626,7 +626,7 @@ def create_gaokao_agent(
                 # hint_message 不计入 保留用户输入
                 trunc_config = TruncationConfig(
                     token_counter=len,      # 这里按消息条数计算
-                    max_tokens=1,
+                    max_tokens=2,
                     strategy="last",
                     allow_partial=False
                 )
