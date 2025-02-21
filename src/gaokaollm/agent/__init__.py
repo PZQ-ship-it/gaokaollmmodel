@@ -53,6 +53,7 @@ from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 from src.gaokaollm.agent.rag.mixrag.entity import EntityManager  # 新增导入
 
 import langchain
+import ast
 langchain.verbose = False
 langchain.debug = False
 langchain.llm_cache = False
@@ -388,8 +389,22 @@ def create_gaokao_agent(
         score = int(score_str) if score_str and score_str.isdigit() else None
         province = int(province_str) if province_str and province_str.isdigit() else None
         subjects_str = redis_info.get("elective_subjects", "")
-        subjects = [s.strip().strip("'").strip('"') for s in subjects_str.split(",")] if subjects_str else []
-        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))   
+        if not subjects_str:
+            subjects = []
+        elif subjects_str.strip().startswith('[') and subjects_str.strip().endswith(']'):
+            try:
+                subjects = ast.literal_eval(subjects_str)
+            except Exception as e:
+                raise ValueError("Invalid elective_subjects format (list expected): " + str(e))
+            if not (isinstance(subjects, list) and all(isinstance(s, str) for s in subjects)):
+                raise ValueError("Evaluated elective_subjects is not a list of strings")
+        elif ',' in subjects_str:
+            subjects = [s.strip() for s in subjects_str.split(',')]
+            if not subjects or any(s == "" for s in subjects):
+                raise ValueError("Invalid elective_subjects format (empty subject found)")
+        else:
+            raise ValueError("Unexpected elective_subjects format")
+        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
         # 获取用户本次会话的所有输入
         all_user_inputs = get_all_user_inputs(state["messages"])
         # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
@@ -606,7 +621,7 @@ def create_gaokao_agent(
                 last_message.additional_kwargs.get("not_support_function") is not None or
                 last_message.additional_kwargs.get("info") is not None
             ):
-                # 提示信息情形：只保留最后的 hint_message
+                # hint_message 不计入 保留用户输入
                 trunc_config = TruncationConfig(
                     token_counter=len,      # 这里按消息条数计算
                     max_tokens=1,
@@ -614,10 +629,10 @@ def create_gaokao_agent(
                     allow_partial=False
                 )
             elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and messages[-3].additional_kwargs.get("retriever") == "需要专门检索":
-                # 定制化回答情形：保留倒数第三条（系统消息）、倒数第二条的 hint_message 以及最后一次用户输入
+                # 定制化回答情形：保留系统消息、 以及最后一次用户输入
                 trunc_config = TruncationConfig(
                     token_counter=len,
-                    max_tokens=3,
+                    max_tokens=2,
                     strategy="last",
                     allow_partial=False
                 )
