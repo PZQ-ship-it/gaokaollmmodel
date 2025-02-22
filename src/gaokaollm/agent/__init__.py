@@ -208,14 +208,22 @@ def create_gaokao_agent(
             print("len(state['messages']):", len(state["messages"]))
             # 检查消息数量
             if len(state["messages"]) >= 3:
-                last_2th_messages = state["messages"][-2]
-                score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
-                province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
-                electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
-                info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
-                if ("是" in score_given or "是" in province_given or "是" in electives_given) and "是" in info_asking:         
-                    await handle_missing_keys(state, last_message, user_input)
+                last_3th_messages = state["messages"][-3]
+                ask_for_recommendation = await open_question_classification_classifier.ainvoke({"input": last_3th_messages.content})
+                if re.search(r'换一(?:换|批)', user_input) and ask_for_recommendation == "1":
+                    last_message.additional_kwargs["retriever"] = "重新生成回复"
+                    print("检测到用户输入中包含换一换或换一批请求")
                     return {"messages": [last_message]}
+                last_2th_messages = state["messages"][-2]
+                info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
+                if "是" in info_asking:
+                    score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+                    province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+                    electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+                    
+                    if ("是" in score_given or "是" in province_given or "是" in electives_given) :         
+                        await handle_missing_keys(state, last_message, user_input)
+                        return {"messages": [last_message]}
     
             # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
@@ -405,20 +413,21 @@ def create_gaokao_agent(
         else:
             raise ValueError("Unexpected elective_subjects format")
         print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
-        # 获取用户本次会话的所有输入
-        all_user_inputs = get_all_user_inputs(state["messages"])
-        # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
-        filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-        print("filter_result:", filter_result)
-        try:
-            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-        except ValueError:
-            print("filter_result 格式不正确，重新调用 filter_generator")
+        if state["messages"][-1].additional_kwargs.get("retriever") == "重新生成回复":
+            query_text_list = []
+        else:
+            # 获取用户本次会话的所有输入
+            all_user_inputs = get_all_user_inputs(state["messages"])
+            # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-        print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
-        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
-        
+            print("filter_result:", filter_result)
+            try:
+                _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            except ValueError:
+                print("filter_result 格式不正确，重新调用 filter_generator")
+                filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+                _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+            print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
         # year 字段保持固定，其余从 Redis 和 filter_generator 获取
         year = 2024
         retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
@@ -648,7 +657,7 @@ def create_gaokao_agent(
             windowed_messages = trim_messages(messages, **asdict(trunc_config))
         else:
             windowed_messages = messages
-            
+
         print("windowed_messages:", windowed_messages)
 
         agent_output = await agent.ainvoke(
@@ -685,6 +694,8 @@ def create_gaokao_agent(
             return ["agent_node"]
         elif retriever_type == "需要选科要求检索":
             return ["subject_requirement_retriever_node"]
+        elif retriever_type == "重新生成回复":
+            return ["designed_retriever_node"]
         else:
             # 如果没有匹配的类型，返回默认节点
             return "agent_node"

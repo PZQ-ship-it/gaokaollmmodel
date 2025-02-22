@@ -10,6 +10,7 @@ import logging
 import re
 from src.gaokaollm.utils.tools import province_name_dict, province_id_dict
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
+import random
 
 logger = logging.getLogger(__name__)
 
@@ -76,11 +77,14 @@ class DatabaseManager:
 
     def search_with_filters(self, year, province, score, query_texts, subjects=None, top_k=30):
         # 如果 query_texts 为 None，则赋值为空列表，避免后续报错
-        if query_texts is None or query_texts == "":
-            query_texts = [("好大学",1)]
+        if query_texts is None or query_texts == "" or query_texts == "无" or query_texts == []:
+            query_texts = []
             
         # 1. 构造查询范围：min_score 在 [score-25, score+15]
-        query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+        if query_texts:
+            query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+        else:
+            query_vectors = []
         query = """
         SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
                admission_batch, level, double_first_class, college985, college211, 
@@ -106,9 +110,13 @@ class DatabaseManager:
         # print(f"Filtered: {results}")
         # 3. 计算相似度
         scored_results = []
-        for r in results:
-            total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
-            scored_results.append((r[0], total_sim))
+        if not query_vectors:
+            random.shuffle(results)
+            scored_results = [(r[0], 0) for r in results]
+        else:
+            for r in results:
+                total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
+                scored_results.append((r[0], total_sim))
     
         # 4. 分段
         chong_list = []
