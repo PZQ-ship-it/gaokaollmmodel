@@ -209,7 +209,7 @@ def create_gaokao_agent(
             # 检查消息数量
             if len(state["messages"]) >= 3:
                 last_3th_messages = state["messages"][-3]
-                ask_for_recommendation = await open_question_classification_classifier.ainvoke({"input": last_3th_messages})
+                ask_for_recommendation = await open_question_classification_classifier.ainvoke({"user_input": last_3th_messages.content})
                 if re.search(r'换一(?:换|批)', user_input) and ask_for_recommendation == "1":
                     last_message.additional_kwargs["retriever"] = "重新生成回复"
                     print("检测到用户输入中包含换一换或换一批请求")
