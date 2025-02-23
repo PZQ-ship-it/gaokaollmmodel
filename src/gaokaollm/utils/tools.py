@@ -98,6 +98,12 @@ province_name_dict = {
 }
 
 province_id_dict = {v:k for k, v in province_name_dict.items()}
+def get_province_name(province_id: int) -> str:
+    """
+    根据省份编号返回省份名称。
+    如果编号不存在，则返回 "未知省份"。
+    """
+    return province_id_dict.get(province_id, "未知省份")
 
 def read_csv_and_store_document(filename, separator=', '):
     global column_translation, province_name_dict
@@ -266,3 +272,121 @@ if __name__ == '__main__':
     append_to_new_pkl("111.pkl", test)
     print(len(load_object_from_pkl("111.pkl")))
 
+def check_score_valid(score: int, province_id: int) -> bool:
+    """
+    检查分数是否合法：
+      - 上海（province_id == 9）：0～660分
+      - 海南（province_id == 21）：0～900分
+      - 如果 province_id 为 0（未提取到），采用最宽松规则，允许0～900分
+      - 其他省份：0～750分
+    """
+    if not isinstance(score, int):
+        return False
+    if score < 0:
+        return False
+
+    if province_id == 0:
+        # 未提取到省份信息，采用最宽松规则
+        return 0 <= score <= 900
+    elif province_id == 9:
+        return 0 <= score <= 660
+    elif province_id == 21:
+        return 0 <= score <= 900
+    else:
+        return 0 <= score <= 750
+
+
+def check_elective_subjects_valid(electives: list, province_id: int) -> bool:
+    """
+    检查选科是否合法：
+      - electives 必须为字符串列表（允许为空或部分填写，但长度不能超过3）
+      - 如果填写的科目中存在非法科目，则返回 False
+      - 对于特殊地区（台湾、香港、澳门），直接返回 True
+      - 对于“3+1+2”模式（覆盖省份见 mode_3_1_2）：
+            * 所有填写科目必须在 {物理, 历史, 化学, 生物, 政治, 地理} 内，
+            * 当填写 3 科时必须满足：恰有 1 科在 {物理, 历史}（首选）且 2 科在 {化学, 生物, 政治, 地理}（再选），
+              从而确保两科不会同时是物理和历史；
+            * 当填写不足 3 科时，只要每科均属合法即可
+      - 对于“3+3”模式（覆盖省份见 mode_3_3）：
+            * 合法科目集合为 {物理, 化学, 生物, 政治, 历史, 地理}，对浙江（province_id==11）允许额外“技术”
+            * 当填写不足 3 科时，只需检查各项是否合法
+      - 对于其他省份，以及 province_id 为 0（未提取到省份），只要求每项均为非空字符串即可
+    """
+    if not isinstance(electives, list):
+        return False
+
+    # 清理每个科目，确保为非空字符串
+    cleaned = []
+    for subj in electives:
+        if not isinstance(subj, str) or not subj.strip():
+            return False
+        cleaned.append(subj.strip())
+
+    # 长度不得超过3
+    if len(cleaned) > 3:
+        return False
+
+    # 如果没有填写任何科目，则允许（返回 True）
+    if len(cleaned) == 0:
+        return True
+
+    # 定义模式覆盖的省份（与 tools.py 中保持一致）
+    mode_3_1_2 = {
+        province_name_dict["广东"], province_name_dict["河北"], province_name_dict["江苏"],
+        province_name_dict["福建"], province_name_dict["湖南"], province_name_dict["湖北"],
+        province_name_dict["辽宁"], province_name_dict["重庆"], province_name_dict["安徽"],
+        province_name_dict["江西"], province_name_dict["黑龙江"], province_name_dict["甘肃"],
+        province_name_dict["广西"], province_name_dict["贵州"], province_name_dict["吉林"],
+        province_name_dict["山西"], province_name_dict["河南"], province_name_dict["陕西"],
+        province_name_dict["内蒙古"], province_name_dict["四川"], province_name_dict["宁夏"],
+        province_name_dict["云南"], province_name_dict["青海"], province_name_dict["新疆"],
+    }
+    mode_3_3 = {
+        province_name_dict["北京"], province_name_dict["上海"],
+        province_name_dict["天津"], province_name_dict["山东"],
+        province_name_dict["浙江"], province_name_dict["海南"],
+    }
+    special_regions = {
+        province_name_dict["台湾"], province_name_dict["香港"], province_name_dict["澳门"],
+    }
+
+    # 对于特殊地区，直接通过校验
+    if province_id in special_regions:
+        return True
+
+    # 如果没有提取到省份（province_id 为 0），采用最宽松标准：只检查每项为非空字符串
+    if province_id == 0:
+        return True
+
+    # 对于“3+1+2”模式
+    if province_id in mode_3_1_2:
+        legal_set = {"物理", "历史", "化学", "生物", "政治", "地理"}
+        if not all(subj in legal_set for subj in cleaned):
+            return False
+        if len(cleaned) == 3:
+            group1 = {"物理", "历史"}  # 首选科目（二选一）
+            group2 = {"化学", "生物", "政治", "地理"}  # 再选科目（四选二）
+            count_g1 = sum(1 for subj in cleaned if subj in group1)
+            count_g2 = sum(1 for subj in cleaned if subj in group2)
+            return count_g1 == 1 and count_g2 == 2
+        elif len(cleaned) == 2:
+            group1 = {"物理", "历史"}
+            group2 = {"化学", "生物", "政治", "地理"}
+            count_g1 = sum(1 for subj in cleaned if subj in group1)
+            count_g2 = sum(1 for subj in cleaned if subj in group2)
+            return count_g1 == 1 and count_g2 == 1
+        else:
+            # 不足2科时，只要每项都在合法范围内即可
+            return True
+
+    # 对于“3+3”模式
+    if province_id in mode_3_3:
+        allowed = {"物理", "化学", "生物", "政治", "历史", "地理"}
+        if province_id == province_name_dict["浙江"]:
+            allowed.add("技术")
+        if not all(subj in allowed for subj in cleaned):
+            return False
+        return True
+
+    # 对于其他省份，只要求每项为非空字符串即可
+    return True

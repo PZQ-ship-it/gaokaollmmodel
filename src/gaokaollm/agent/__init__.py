@@ -41,10 +41,11 @@ from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
-from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs
+from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
@@ -324,31 +325,12 @@ def create_gaokao_agent(
         print("private_info:", private_info)
         redis_info = redis_db.get_key(private_info)
         print("redis_info:", redis_info)
-        # 这里 required_keys 为待检查字段
         required_keys = ["score", "province_id", "elective_subjects"]
         missing_keys = [key for key in required_keys if not redis_info.get(key)]
         print("missing_keys:", missing_keys)
-        #  info 覆盖原有记录
         info_msgs = ""
-        # if missing_keys:
-            # 对每个缺失字段调用对应 classifier 检查是否能在本次对话中提取到信息
-            # if "score" in missing_keys:
-        cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
-        if "是" in cls_res:
-            print("call filter_generator")
-            filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            print("filter_result:", filter_result)
-            try:
-                score, _, _, _ = extract_province_score_and_query_text(filter_result)
-            except Exception:
-                score = ""
-            redis_db.update_key(private_info, {"score": score})
-            info_msgs += ("" if score else ";分数字段提取失败")
-        elif "否" in cls_res and "score" in missing_keys:
-            info_msgs += ";缺少分数信息"
-        else:
-            pass
-    # if "province_id" in missing_keys:
+
+         # 检查省份字段
         cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
@@ -360,10 +342,37 @@ def create_gaokao_agent(
             info_msgs += ("" if province else ";省份信息提取失败")
         elif "否" in cls_res and "province_id" in missing_keys:
             info_msgs += ";缺少省份信息"
-        else:
-            pass    
-
-    # if "elective_subjects" in missing_keys:
+        
+        # 检查分数字段
+        cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+        if "是" in cls_res:
+            print("call filter_generator for score")
+            filter_result = await filter_generator.ainvoke({"user_input": user_input})
+            print("filter_result:", filter_result)
+            try:
+                score, _, _, _ = extract_province_score_and_query_text(filter_result)
+            except Exception:
+                score = ""
+            # 将分数字段转换为 int，如转换失败则视为非法
+            try:
+                score_int = int(score)
+            except Exception:
+                score_int = None
+            # 从 Redis 获取省份编号；如果不存在，则传 0 采用最宽松规则
+            province_str = redis_db.get_key(private_info).get("province_id", 0)
+            try:
+                province_int = int(province_str)
+            except Exception:
+                province_int = 0
+            if score_int is None or not check_score_valid(score_int, province_int):
+                info_msgs += ";分数信息非法"
+            else:
+                redis_db.update_key(private_info, {"score": score})
+                print("score:", score)
+        elif "否" in cls_res and "score" in missing_keys:
+            info_msgs += ";缺少分数信息"
+          
+        # 检查选考信息字段
         cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
@@ -371,23 +380,36 @@ def create_gaokao_agent(
                 _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
             except Exception:
                 subjects = ""
-            redis_db.update_key(private_info, {"elective_subjects": subjects})
-            info_msgs += ("" if subjects else ";选考信息提取失败")
+            # 如果选考信息提取结果为字符串，则尝试转换为列表（以逗号分隔）
+            if isinstance(subjects, str):
+                subjects_list = [s.strip() for s in subjects.split(",") if s.strip()]
+            else:
+                subjects_list = subjects
+            # 从 Redis 中获取省份编号，若没有则传 0
+            province_str = redis_db.get_key(private_info).get("province_id", 0)
+            try:
+                province_int = int(province_str)
+            except Exception:
+                province_int = 0
+            if not check_elective_subjects_valid(subjects_list, province_int):
+                info_msgs += ";选考信息非法"
+            elif subjects_list != ""and subjects_list:
+                redis_db.update_key(private_info, {"elective_subjects": subjects})
+                print("subjects:", subjects)
+            else:
+                pass
         elif "否" in cls_res and "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
-        else:
-            pass
-    
+        
         if info_msgs:
             print("info_msgs:", info_msgs)
-            # 新消息（用分号分隔）
             last_message.additional_kwargs["info"] = info_msgs
-        #从redis中获取更新后的missing_keys
+        
+        # 从 Redis 中获取更新后的 missing_keys，并根据结果选择检索类型...
         redis_info = redis_db.get_key(private_info)
         missing_keys = [key for key in required_keys if not redis_info.get(key)]
         print("missing_keys after update:", missing_keys)
         print("redis_info after update:", redis_info)
-        # 根据 private_info 检查结果选择检索类型
         if not missing_keys:
             last_message.additional_kwargs["retriever"] = "需要专门检索"
             print("需要专门检索")
@@ -628,13 +650,26 @@ def create_gaokao_agent(
             )
             messages.append(hint_message)
 
-        if (isinstance(last_message, HumanMessage)
-        and last_message.additional_kwargs.get("info") is not None):
-                print("----缺少信息----\n", last_message.additional_kwargs.get("info"))
+        if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("info") is not None:
+            info = last_message.additional_kwargs.get("info")
+            if "非法" in info:
+                print("----非法输入----\n", info)
+                private_info = state["private_info"]
+                redis_info =redis_db.get_key(private_info)
+                province_str = redis_info.get("province_id", "")
+                if not province_str:
+                    province_str = "未知"
+                else:
+                    province_str = get_province_name(int(province_str))
                 hint_message = SystemMessage(
-                    content="当前缺少的信息有" + last_message.additional_kwargs.get("info") + generate_get_message_prompt()
+                content="检测到非法输入，请根据非法信息提示和用户省份提示用户检查信息"+"当前用户省份为"+province_str+"，非法信息包括"+info+generate_wrong_message_prompt()
                 )
-                messages.append(hint_message)
+            else:
+                print("----缺少信息----\n", info)
+                hint_message = SystemMessage(
+                content="当前缺少的信息有" + info + generate_get_message_prompt()
+                )
+            messages.append(hint_message)
 
         # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
