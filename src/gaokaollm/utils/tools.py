@@ -249,7 +249,7 @@ def get_all_user_inputs(messages):
     for message in messages:
         if isinstance(message, HumanMessage):
             user_inputs.append(message.content)
-    return " ".join(user_inputs)
+    return "\n\n".join(user_inputs)
 
 def clean(res: str) -> str:
     res = re.sub(r'<think>.*?</think>','',res, flags=re.DOTALL)

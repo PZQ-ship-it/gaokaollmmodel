@@ -39,6 +39,7 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
+from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
@@ -84,7 +85,8 @@ def create_gaokao_agent(
     filter_generation: bool = True,                     # 是否提取分数、省份、选科
     university_score_classification: bool = True,       # 是否进行分数线查询
     score_filter_generation: bool = True,               # 是否大学、专业等字段的提取
-    subject_requirement: bool = True                    # 是否进行选科要求检索
+    subject_requirement: bool = True,                   # 是否进行选科要求检索
+    rewrite: bool = True                                # 问题改写
 ) -> Runnable:
     
     if core_llm == None:
@@ -141,6 +143,10 @@ def create_gaokao_agent(
     if subject_requirement:
         subject_requirement_classifier = create_subject_requirement_classifier(llm)
 
+    rewrite_generator = None
+    if rewrite:
+        rewrite_generator = create_rewrite_generator(llm)
+
     # hazard content detection
     async def security_check_node(state: agentState):
         last_message = state["messages"][-1]
@@ -154,6 +160,21 @@ def create_gaokao_agent(
                 last_message.additional_kwargs["safety"] = "存在隐藏风险"
                 return {"messages": [last_message], "user_input":user_input}
         return {"messages": [], "user_input":user_input}
+
+    async def rewrite_node(state: agentState):
+        last_message = state["messages"][-1]
+        user_input = last_message.content
+        history = get_all_user_inputs(state["messages"][:-1])
+
+        print('HHHHHHHHH')
+        print(user_input)
+        print(history)
+
+        rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
+        print(rewrite_user_input)
+
+        last_message.content = rewrite_user_input
+        return {"messages": [last_message], "user_input": rewrite_user_input}
 
     # # intention_recognition
     # async def intention_recognition_node(state: agentState):
@@ -590,7 +611,7 @@ def create_gaokao_agent(
     async def agent_node(state: agentState):
         messages = state["messages"][:]
         last_message = state["messages"][-1]
-        
+
         # hint message will disappear in the next round of conversation
         if (isinstance(last_message, HumanMessage)
             and last_message.additional_kwargs.get("safety") is not None):
@@ -677,11 +698,11 @@ def create_gaokao_agent(
         ]}
 
 
-    def security_selector(state: agentState) -> Literal["intention_recognition_node", "agent_node"]:
+    def security_selector(state: agentState) -> Literal["rewrite_node", "agent_node"]:
         last_message = state["messages"][-1]
         if last_message.additional_kwargs.get("safety"):
             return "agent_node"
-        return "intention_recognition_node"
+        return "rewrite_node"
     
     def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
@@ -708,6 +729,7 @@ def create_gaokao_agent(
     workflow = StateGraph(agentState)
     
     workflow.add_node(security_check_node)
+    workflow.add_node(rewrite_node)
     workflow.add_node(intention_recognition_node)
     workflow.add_node(retriever_node)
     # workflow.add_node(sql_retriever_node)
@@ -718,6 +740,7 @@ def create_gaokao_agent(
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
+    workflow.add_edge("rewrite_node", "intention_recognition_node")
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
 
     workflow.add_edge(["retriever_node"], "agent_node")
