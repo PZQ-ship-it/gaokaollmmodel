@@ -283,6 +283,11 @@ def create_gaokao_agent(
                             last_message.additional_kwargs["retriever"] = "不支持的功能"
                             last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
                             print("不支持的功能")
+                    elif close_question_classification_classifier_res == "3":
+                        last_message.additional_kwargs["retriever"] = "需要普通检索"
+                        print("需要普通检索")
+                    else:
+                        pass
                 else:
                     open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
                     print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
