@@ -40,8 +40,7 @@ from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
@@ -176,52 +175,6 @@ def create_gaokao_agent(
 
         last_message.content = rewrite_user_input
         return {"messages": [last_message], "user_input": rewrite_user_input}
-
-    # # intention_recognition
-    # async def intention_recognition_node(state: agentState):
-    #     if intention_recognition_classifier is not None:
-    #         last_message = state["messages"][-1]
-    #         user_input = last_message.content
-    #         intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
-    #         if "否" in intention_res:
-    #             last_message.additional_kwargs["retriever"] = "不需要检索"
-    #         elif "是" in intention_res:
-    #             # 然后判断是否是分数线/位次查询
-    #             if university_score_classifier is not None:
-    #                 score_intention = await university_score_classifier.ainvoke({"user_input": user_input})
-    #                 print("score_intention:", score_intention)
-    #                 if "是" in score_intention:
-    #                     last_message.additional_kwargs["retriever"] = "需要分数线检索"
-    #                     return {"messages": [last_message]}
-    #                 elif "不支持" in score_intention:
-    #                     last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
-    #                     last_message.additional_kwargs["retriever"] = "不支持的功能"
-    #                     return {"messages": [last_message]}
-
-    #             # 判断是否为选科要求查询
-    #             if subject_requirement_classifier is not None:
-    #                 subject_requirement_intention = await subject_requirement_classifier.ainvoke({"user_input": user_input})
-    #                 print('subject_requirement_intention:', subject_requirement_intention)
-    #                 if "是" in subject_requirement_intention:
-    #                     last_message.additional_kwargs["retriever"] = "需要选科要求检索"
-    #                     return {"messages":[last_message]}
-
-    #             # 进一步识别是否是高考选学校专业填志愿相关的话题
-    #             detailed_intention_res = await detailed_intention_recognition_classifier.ainvoke({"user_input": user_input})
-    #             print('detailed_intention_res',detailed_intention_res)
-    #             if "否" in detailed_intention_res:
-    #                 last_message.additional_kwargs["retriever"] = "需要普通检索"
-    #             elif "是" in detailed_intention_res:
-    #                 all_user_inputs = get_all_user_inputs(state["messages"])
-    #                 detailed_intention_with_fields_res = await detailed_intention_recognition_with_fields_classifier.ainvoke({"user_input": all_user_inputs})
-    #                 print('detailed_intention_with_fields_res',detailed_intention_with_fields_res)
-    #                 if "否" in detailed_intention_with_fields_res:
-    #                     last_message.additional_kwargs["retriever"] = "不需要检索"
-    #                     last_message.additional_kwargs["info"] = detailed_intention_with_fields_res
-    #                 elif "是"in detailed_intention_with_fields_res:
-    #                     last_message.additional_kwargs["retriever"] = "需要专门检索"
-    #         return {"messages": [last_message]}
-    #     return {"messages": []}
     
     async def intention_recognition_node(state: agentState):
         if intention_recognition_classifier is not None:
@@ -435,13 +388,13 @@ def create_gaokao_agent(
     async def designed_retriever_node(state: agentState):
         print('designed retriever using redis keywords')
         db_manager = DatabaseManager()
-           
+        
         private_info = state["private_info"]
         # 从 redis 中读取存储的其它关键词数据
-        redis_info =redis_db.get_key(private_info)
+        redis_info = redis_db.get_key(private_info)
         score_str = redis_info.get("score", "")
         province_str = redis_info.get("province_id", "")
-
+        
         score = int(score_str) if score_str and score_str.isdigit() else None
         province = int(province_str) if province_str and province_str.isdigit() else None
         subjects_str = redis_info.get("elective_subjects", "")
@@ -461,6 +414,7 @@ def create_gaokao_agent(
         else:
             raise ValueError("Unexpected elective_subjects format")
         print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
+        
         if state["messages"][-1].additional_kwargs.get("retriever") == "重新生成回复":
             query_text_list = []
         else:
@@ -476,10 +430,40 @@ def create_gaokao_agent(
                 filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
                 _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
             print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
+        
         # year 字段保持固定，其余从 Redis 和 filter_generator 获取
         year = 2024
+        # 首先调用 search_with_filters
         retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
         print("search_with_filters result:", retriever_dict)
+        
+        # 检查 search_with_filters 返回的分层结果是否均为空（使用分层 keys："可冲击", "较稳妥", "可保底"）
+        if (isinstance(retriever_dict, dict)
+            and any(len(retriever_dict.get(seg, [])) == 0 for seg in ["可冲击", "较稳妥", "可保底"])):
+            print("分层搜索结果为空，调用 search_without_segmentation")
+            # 调用新实现的 search_without_segmentation，不进行分层
+            overall_results = db_manager.search_without_segmentation(year, province, score, query_text_list, subjects, top_k=30)
+            # 保留9个结果，调用 rerank 排序（以列表形式调用）
+            if query_text_list is None or len(query_text_list) == 0:
+                query_text = "大学"
+            else:
+                query_text = " ".join([text for text, _ in query_text_list])
+            reranker = CustomReranker()
+            rerank_results = reranker.rerank(query_text, overall_results, top_k=9)
+            final_results = [r for r, _ in rerank_results]
+            db_manager.close()
+            last_message = state["messages"][-1]
+            last_message.additional_kwargs["retriever"] = "高分/低分定制"
+            # 每个志愿开头加上 "第i志愿: "，并返回
+            for i, r in enumerate(final_results):
+                final_results[i] = f"第{i+1}志愿: {r}"
+            return {
+                "messages": [
+                    SystemMessage(content="\n".join(final_results))
+                ]
+            }
+        
+        # 原有逻辑处理分层数据
         if query_text_list is None or len(query_text_list) == 0:
             query_text = "大学"
         else:
@@ -502,13 +486,12 @@ def create_gaokao_agent(
         fallback_list = final_output["可保底"]
         
         # 半随机生成1-9志愿排序
-        
         random.shuffle(stable_list)
         random.shuffle(impact_list)
         random.shuffle(fallback_list)
         
         volunteer_list = [""]
-        for i, item in enumerate(impact_list[:3]+stable_list[:3] + fallback_list[:3]):
+        for i, item in enumerate(impact_list[:3] + stable_list[:3] + fallback_list[:3]):
             if i < 3:
                 label = "【可冲击】"
             elif i < 6:
@@ -680,7 +663,16 @@ def create_gaokao_agent(
                     content=generate_designed_agent_prompt()
                 )
                 messages.append(hint_message)
-            messages.append(HumanMessage(content=state["user_input"]))
+            elif last_2th_message.additional_kwargs.get("retriever") == "高分/低分定制":
+                print("----高分/低分定制----\n")
+                hint_message = SystemMessage(
+                    content=generate_high_or_low_score_agent_prompt()
+                )
+            else:
+                pass
+            messages.append(HumanMessage(content=state["user_input"]))    
+        else:
+            pass
         # trunction
         # 根据不同情形选择不同的截断配置
         print("messages before truncation:", messages)
@@ -700,7 +692,7 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and messages[-4].additional_kwargs.get("retriever") == "需要专门检索":
+            elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and (messages[-4].additional_kwargs.get("retriever") == "需要专门检索" or messages[-4].additional_kwargs.get("retriever") == "高分/低分定制"):
                 # 定制化回答情形：保留系统消息、 以及最后一次用户输入
                 print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
                 trunc_config = TruncationConfig(

@@ -147,6 +147,57 @@ class DatabaseManager:
             "可保底": bao_res
         }
     
+    def search_without_segmentation(self, year, province, score, query_texts, subjects=None, top_k=30):
+        """
+        与 search_with_filters 类似，但不进行分层处理，而是返回整体排序后的前 top_k 条记录。
+        """
+        if query_texts in [None, "", "无", []]:
+            query_texts = []
+            
+        # 根据 score 选择查询条件
+        if score > 500:
+            query_condition = "min_score >= %s - 50"
+        else:
+            query_condition = "min_score < %s+ 100"
+            
+        if query_texts:
+            query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+        else:
+            query_vectors = []
+            
+        query = f"""
+        SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+               admission_batch, level, double_first_class, college985, college211, 
+               city_name, admission_province_id, vector_vector
+        FROM documents_new
+        WHERE year = %s AND admission_province_id = %s AND {query_condition};
+        """
+        self.cur.execute(query, (year, province, score))
+        results = self.cur.fetchall()
+        results = [(r[:-1], json.loads(r[-1])) for r in results]
+    
+        if subjects:
+            filtered = []
+            for r in results:
+                req = r[0][6] or ""
+                if validate_subjects(req, subjects):
+                    filtered.append(r)
+            results = filtered
+            
+        scored_results = []
+        if not query_vectors:
+            random.shuffle(results)
+            scored_results = [(r[0], 0) for r in results]
+        else:
+            for r in results:
+                total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
+                scored_results.append((r[0], total_sim))
+                
+        scored_results.sort(key=lambda x: x[1], reverse=True)
+        formatted_results = self._format_results([(r, []) for r, _ in scored_results[:top_k]])
+        
+        return formatted_results
+    
     def search(self, query_text, top_k=10):
         query_vector = self.embeddings.embed_query(query_text)
         query = """
