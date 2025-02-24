@@ -162,19 +162,22 @@ def create_gaokao_agent(
         return {"messages": [], "user_input":user_input}
 
     async def rewrite_node(state: agentState):
-        last_message = state["messages"][-1]
-        user_input = last_message.content
-        history = get_all_user_inputs(state["messages"][:-1])
+        if len(state["messages"]) > 2 and rewrite_generator is not None:    
+            last_message = state["messages"][-1]
+            user_input = last_message.content
+            history = get_all_user_inputs(state["messages"][:-1])
 
-        print('HHHHHHHHH')
-        print(user_input)
-        print(history)
+            print('HHHHHHHHH')
+            print(user_input)
+            print(history)
 
-        rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
-        print(rewrite_user_input)
+            rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
+            print(rewrite_user_input)
 
-        last_message.content = rewrite_user_input
-        return {"messages": [last_message], "user_input": rewrite_user_input}
+            last_message.content = rewrite_user_input
+            return {"messages": [last_message], "user_input": rewrite_user_input}
+        else:
+            return {"messages": [], "user_input": state["messages"][-1].content}
     
     async def intention_recognition_node(state: agentState):
         if intention_recognition_classifier is not None:
@@ -269,7 +272,7 @@ def create_gaokao_agent(
                     if open_question_classification_classifier_res == "1":
                         await handle_missing_keys(state, last_message, user_input)         
                     elif open_question_classification_classifier_res == "2":
-                        last_message.additional_kwargs["retriever"] = "需要普通检索"
+                        last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
         return {"messages": []}
     
