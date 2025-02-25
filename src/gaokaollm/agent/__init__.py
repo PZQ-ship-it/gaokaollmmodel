@@ -179,7 +179,8 @@ def create_gaokao_agent(
             intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
             print("intercept_generator_res:",intercept_generator_res)
             if intercept_generator_res =="是":
-                return {"messages": [], "user_input":user_input}
+                last_message.additional_kwargs["hello"] = "社交型对话"
+                return {"messages": [last_message]}
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)
 
@@ -697,7 +698,15 @@ def create_gaokao_agent(
         trunc_config = llm_truncation_config
         last_message = messages[-1] if messages else None
         if last_message:
-            if isinstance(last_message, SystemMessage) and (
+            if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("hello") is not None:
+                print("社交型对话：保留用户输入")
+                trunc_config = TruncationConfig(
+                    token_counter=len,
+                    max_tokens=1,
+                    strategy="last",
+                    allow_partial=False
+                )
+            elif isinstance(last_message, SystemMessage) and (
                 messages[-2].additional_kwargs.get("safety") is not None or
                 messages[-2].additional_kwargs.get("not_support_function") is not None or
                 messages[-2].additional_kwargs.get("info") is not None
@@ -749,6 +758,12 @@ def create_gaokao_agent(
             return "agent_node"
         return "rewrite_node"
     
+    def rewrite_selector(state: agentState) -> Literal["intention_recognition_node", "agent_node"]:
+        last_message = state["messages"][-1]
+        if last_message.additional_kwargs.get("hello"):
+            return "agent_node"
+        return "intention_recognition_node"
+    
     def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
         retriever_type = last_message.additional_kwargs.get("retriever")
@@ -786,6 +801,7 @@ def create_gaokao_agent(
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
     workflow.add_edge("rewrite_node", "intention_recognition_node")
+    workflow.add_conditional_edges("rewrite_node", rewrite_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
 
     workflow.add_edge(["retriever_node"], "agent_node")
