@@ -179,7 +179,8 @@ def create_gaokao_agent(
             print("rewrite_user_input:",rewrite_user_input)
 
             if rewrite_user_input:
-                aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input,"user_input": user_input})
+                # aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input,"user_input": user_input})
+                aggregation_res = re.search(r'改写: (.*?)假设回答开头:', rewrite_user_input).group(1)
                 print("aggregation_res",aggregation_res)
             
             last_message.content = aggregation_res
