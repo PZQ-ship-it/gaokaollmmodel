@@ -39,7 +39,7 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
-from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator
+from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
@@ -147,6 +147,11 @@ def create_gaokao_agent(
     if rewrite:
         rewrite_generator = create_rewrite_generator(llm)
 
+    aggregation_generator = None
+    if rewrite:
+        aggregation_generator = create_aggregation_generator(llm)
+
+
     # hazard content detection
     async def security_check_node(state: agentState):
         last_message = state["messages"][-1]
@@ -166,7 +171,9 @@ def create_gaokao_agent(
             last_message = state["messages"][-1]
             user_input = last_message.content
             history = get_all_user_inputs(state["messages"][:-1])
-
+            if len(history) >=3:
+                history = history[-
+                3:]
             print('HHHHHHHHH')
             print(user_input)
             print(history)
@@ -174,8 +181,11 @@ def create_gaokao_agent(
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
             print(rewrite_user_input)
 
-            last_message.content = rewrite_user_input
-            return {"messages": [last_message], "user_input": rewrite_user_input}
+            if rewrite_user_input:
+                aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input})
+            
+            last_message.content = aggregation_res
+            return {"messages": [last_message], "user_input": aggregation_res}
         else:
             return {"messages": [], "user_input": state["messages"][-1].content}
     
