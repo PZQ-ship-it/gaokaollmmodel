@@ -315,7 +315,9 @@ class DatabaseManager:
             # 执行基础查询
             self.cur.execute(query, params)
             results = self.cur.fetchall()
-
+            # 打印时去掉每行的最后一列 vector_vector
+            print(f"results of first search: {[r[:-1] for r in results]}")
+            
             # 如果结果为空，只使用大学名称进行搜索
             if not results and university and "无" not in university:
                 query = init_query + """
@@ -323,6 +325,7 @@ class DatabaseManager:
                 """
                 self.cur.execute(query, (f"%{university}%",))
                 results = self.cur.fetchall()
+                print(f"results of second search: {[r[:-1] for r in results]}")
             else:
                 pass
             
@@ -340,6 +343,8 @@ class DatabaseManager:
             else:
                 # 如果没有其他信息，只保留基础信息
                 results = [(result[:-1], []) for result in results]
+            
+
 
             # 格式化前 top_k 个结果
             formatted_results = []
@@ -365,6 +370,7 @@ class DatabaseManager:
                         f"选科要求：{row[4] if row[4] else '暂无数据'}\t"                        
                     )
                 formatted_results.append(result_str)
+                print(f"formatted_results: {formatted_results}")
             return formatted_results
 
         except Exception as e:
