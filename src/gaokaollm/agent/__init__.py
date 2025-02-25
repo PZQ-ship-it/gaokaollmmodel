@@ -179,10 +179,11 @@ def create_gaokao_agent(
             print(history)
 
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
-            print(rewrite_user_input)
+            print("rewrite_user_input:",rewrite_user_input)
 
             if rewrite_user_input:
                 aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input})
+                print("aggregation_res",aggregation_res)
             
             last_message.content = aggregation_res
             return {"messages": [last_message], "user_input": aggregation_res}
