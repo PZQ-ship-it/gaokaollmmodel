@@ -800,7 +800,6 @@ def create_gaokao_agent(
 
     workflow.add_edge(START, "security_check_node")
     workflow.add_conditional_edges("security_check_node", security_selector)
-    workflow.add_edge("rewrite_node", "intention_recognition_node")
     workflow.add_conditional_edges("rewrite_node", rewrite_selector)
     workflow.add_conditional_edges("intention_recognition_node", intention_recognition_selector)
 
