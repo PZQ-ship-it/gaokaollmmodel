@@ -97,3 +97,45 @@ def create_aggregation_generator(llm: BaseLanguageModel):
     创建一个聚合生成器，用于将 rewrite 输出聚合成一个最终的用户问题。
     """
     return aggregation_template | llm | StrOutputParser() | clean
+
+
+# 构造拦截 prompt 模板
+# 按照阶段一和阶段二的规则，当检测到用户输入满足社交型对话或否定条件时，
+# 直接返回预设回复；否则可进入事务型处理流程（此处只作为拦截链，直接返回拦截回复）。
+intercept_template: ChatPromptTemplate = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
+             # 角色设定:你是一个对话识别专家，任务是根据用户输入特征，判断是否是社交型对话，输出是或否的判断结果。
+             
+             #拦截规则：
+
+            社交型对话拦截
+            - 特征：含问候语（比如：你好、在吗）、告别语（比如：谢谢、再见）、无实质问题 
+            - 输出：是
+
+            事务型对话放行
+            - 特征：含政策名称、分数数据、策略动词（影响、建议、对比）、实质问题、含领域实体词（院校、专业、政策、分数线、省份、选科、年份等）  
+            - 输出：否
+            """
+        ),
+        (
+            "user",
+            """
+            ### 用户输入：
+            {user_input}
+
+            ### 请判断：   
+            """
+        )
+    ]
+)
+
+def create_intercept_generator(llm: BaseLanguageModel) -> "BaseLanguageModel":
+    """
+    创建一个拦截生成器，用于判断用户输入是否满足不需要改写的条件，
+    满足时直接返回预设社交回复，否则返回空字符串，供后续流程判断。
+    """
+    # 利用链式操作：模板 -> LLM -> 输出解析器 -> 清理函数
+    return intercept_template | llm | StrOutputParser() | clean

@@ -39,7 +39,7 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
-from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator
+from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
@@ -144,8 +144,10 @@ def create_gaokao_agent(
         subject_requirement_classifier = create_subject_requirement_classifier(llm)
 
     rewrite_generator = None
+    intercept_generator = None
     if rewrite:
         rewrite_generator = create_rewrite_generator(llm)
+        intercept_generator = create_intercept_generator(llm)
 
     aggregation_generator = None
     if rewrite:
@@ -174,7 +176,10 @@ def create_gaokao_agent(
             print('HHHHHHHHH')
             print(user_input)
             print(history)  
-
+            intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
+            print("intercept_generator_res:",intercept_generator_res)
+            if intercept_generator_res =="是":
+                return {"messages": [], "user_input":user_input}
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)
 
