@@ -170,7 +170,7 @@ def create_gaokao_agent(
         if len(state["messages"]) > 2 and rewrite_generator is not None:    
             last_message = state["messages"][-1]
             user_input = last_message.content
-            history = get_all_user_inputs(state["messages"][:-1])
+            history = get_all_user_inputs(state["messages"])
             if len(history) >=3:
                 history = history[-
                 3:]
