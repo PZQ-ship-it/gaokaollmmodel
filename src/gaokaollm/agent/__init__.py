@@ -595,7 +595,13 @@ def create_gaokao_agent(
                 province = line[3:].strip().replace("省","").replace("市","")
             elif line.startswith('其他信息：'):
                 other_info = line[5:].strip()
-        
+        print("以下是选科/分数线查询条件：")
+        print("university:", university)
+        print("major:", major)
+        print("year:", year)
+        print("province:", province)
+        print("other_info:", other_info)
+
         score_results = None
         if university:
             if type == 'university_score':
@@ -607,6 +613,7 @@ def create_gaokao_agent(
                     other_info=other_info,
                     top_k=10
                 )
+                print("score_results:", score_results)
                 system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的分数线信息：")] 
             elif type == 'subject_requirement':
                 score_results = db_manager.search_subject_requirement(
@@ -617,6 +624,7 @@ def create_gaokao_agent(
                     other_info=other_info,
                     top_k=10
                 )
+                print("score_results:", score_results)
                 system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的选科要求信息：")]
 
             if score_results:
