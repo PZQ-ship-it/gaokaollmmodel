@@ -171,12 +171,9 @@ def create_gaokao_agent(
             last_message = state["messages"][-1]
             user_input = last_message.content
             history = get_all_user_inputs(state["messages"])
-            if len(history) >=3:
-                history = history[-
-                3:]
             print('HHHHHHHHH')
             print(user_input)
-            print(history)
+            print(history)  
 
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)

@@ -250,8 +250,12 @@ def extract_province_score_and_query_text(filter_result):
     
     return parsed_result
 
-def get_all_user_inputs(messages):
-    user_inputs = []
+def get_all_user_inputs(messages: List[BaseMessage]) -> str:
+    """
+    从传入的消息列表中提取所有 HumanMessage 的内容，
+    并用两个换行符分隔后返回一个字符串。
+    """
+    user_inputs: List[str] = []
     for message in messages:
         if isinstance(message, HumanMessage):
             user_inputs.append(message.content)
