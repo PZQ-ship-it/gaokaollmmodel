@@ -565,21 +565,22 @@ def create_gaokao_agent(
                                 user_input,
                                 redis_accessor.update_field,
                                 detailed_intention_recognition_missing_province_classifier,
-                                score_filter_generator
+                                filter_generator
                             )
         score_update = await check_score_field(
                                 user_input,
                                 redis_accessor.get_field,
                                 redis_accessor.update_field,
                                 detailed_intention_recognition_missing_score_classifier,
-                                score_filter_generator
+                                filter_generator
+
                             )
         electives_update = await check_electives_field(
                                 user_input,
                                 redis_accessor.get_field,
                                 redis_accessor.update_field,
                                 detailed_intention_recognition_missing_electives_classifier,
-                                score_filter_generator
+                                filter_generator
                             )
         info_msgs += province_update + score_update + electives_update
         
