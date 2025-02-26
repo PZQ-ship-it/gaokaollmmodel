@@ -583,13 +583,13 @@ def create_gaokao_agent(
         info_msgs += province_update + score_update + electives_update
         
         # 如果分数或选考存在非法情况，则在最后消息中设置标识参数
+        last_message = state["messages"][-1]
         if "分数信息非法" in score_update:
-            state["messages"][-1].additional_kwargs["info"] = "分数信息非法"
+            last_message.additional_kwargs["info"] = "分数信息非法"
+            return {"messages": [last_message]}
         if "选考信息非法" in electives_update:
-            state["messages"][-1].additional_kwargs["info"] = "选考信息非法"
-        
-        if state["messages"][-1].additional_kwargs["info"]:
-            return {"messages": [state["messages"][-1]]}
+            last_message.additional_kwargs["info"] = "选考信息非法"
+            return {"messages": [last_message]}     
 
         # 使用 Redis 中更新后的省份信息覆盖 filter 结果中的 province 字段（如果有）
         updated_province = redis_accessor.get_field("province_id")
