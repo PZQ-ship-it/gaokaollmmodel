@@ -260,7 +260,7 @@ class DatabaseManager:
         """
         return self.search_university_scores_subject_requirement_criteria(year, university, major, province, other_info,top_k,"subject_requirement")
 
-    def search_university_scores_subject_requirement_criteria(self, year: str, university: str, major: str = None, province:str = None, other_info: str = None, top_k: int = 10, type: str = '') -> list:
+    def search_university_scores_subject_requirement_criteria(self, year: str, university: str, major: str = None, province: str = None, other_info: str = None, top_k: int = 10, type: str = '') -> list:
         try:
             if type == 'university_scores':
                 init_query = """SELECT 
@@ -283,74 +283,67 @@ class DatabaseManager:
                     vector_vector
                 FROM documents_new"""
             
-
             # 基础查询条件
             conditions = ["1=1"]
             params = []
             
-            # 添加过滤条件
+            # 年份过滤：提取数字后进行匹配
             if year and "无" not in year:
-                # 需要考虑 year 中可能带有其他汉字，提取数字出来
                 year_num = re.findall(r'\d+', year)
                 if year_num:
                     conditions.append("year = %s")
                     params.append(f"{year_num[0]}")
             
+            # 大学名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
             if university and "无" not in university:
-                conditions.append("university_name LIKE %s")
-                params.append(f"%{university}%")
-                
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
+                    params.extend([f"%{u}%" for u in uni_candidates])
+            
+            # 专业名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
             if major and "无" not in major:
-                conditions.append("major_name LIKE %s")
-                params.append(f"%{major}%")
-
+                major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                if major_candidates:
+                    conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
+                    params.extend([f"%{m}%" for m in major_candidates])
+                    
+            # 省份过滤，使用固定映射转换
             if province and "无" not in province:
                 conditions.append("admission_province_id = %s")
                 params.append(f"{province_name_dict[province]}")
-
+            
             # 构建基础查询
             query = init_query + """
                 WHERE {}
             """.format(" AND ".join(conditions))
+            
             # 执行基础查询
             self.cur.execute(query, params)
             results = self.cur.fetchall()
-            # 打印时去掉每行的最后一列 vector_vector
-            # print(f"results of first search: {[r[:-1] for r in results]}")
             
-            # 如果结果为空，只使用大学名称进行搜索
+            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
             if not results and university and "无" not in university:
-                query = init_query + """
-                WHERE university_name LIKE %s
-                """
-                self.cur.execute(query, (f"%{university}%",))
-                results = self.cur.fetchall()
-                # print(f"results of second search: {[r[:-1] for r in results]}")
-            else:
-                pass
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    query = init_query + """
+                    WHERE ({})
+                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                    results = self.cur.fetchall()
             
-            
-            # 如果有其他信息，使用向量相似度进行二次排序
+            # 根据 other_info 使用向量相似度对结果进行排序
             if other_info and results:
-                # 将其他信息转换为向量
                 query_vector = self.embeddings.embed_query(other_info)
-                
-                # 确保 vector_vector 是浮点数列表
                 results = [(result[:-1], json.loads(result[-1])) for result in results]
-                
-                # 按相似度排序
                 results = sorted(results, key=lambda x: self._cosine_similarity(query_vector, x[1]), reverse=True)
             else:
-                # 如果没有其他信息，只保留基础信息
                 results = [(result[:-1], []) for result in results]
             
-
-
-            # 格式化前 top_k 个结果
+            # 格式化所有结果（不再依据 top_k 截取）
             formatted_results = []
-            for result in results[:top_k]:
-                row = result[0]  # 取出基础信息
-
+            for result in results:
+                row = result[0]
                 if type == 'university_scores':
                     result_str = (
                         f"学校：{row[0]}\t"
@@ -367,10 +360,9 @@ class DatabaseManager:
                         f"专业：{row[1] if row[1] else '所有专业'}\t"
                         f"年份：{row[2]}\t"
                         f"省份：{province_id_dict[row[3]] if row[3] else '暂无数据'}\t"
-                        f"选科要求：{row[4] if row[4] else '暂无数据'}\t"                        
+                        f"选科要求：{row[4] if row[4] else '暂无数据'}\t"
                     )
                 formatted_results.append(result_str)
-                # print(f"formatted_results: {formatted_results}")
             return formatted_results
 
         except Exception as e:
