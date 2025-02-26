@@ -450,16 +450,17 @@ def create_gaokao_agent(
         
         print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
         
-        # 获取用户本次会话的所有输入
-        all_user_inputs = get_all_user_inputs(state["messages"])
+        # 本次用户输入
+        user_input = state["messages"][-1].content
+        
         # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
-        filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+        filter_result = await filter_generator.ainvoke({"user_input": user_input})
         print("filter_result:", filter_result)
         try:
             _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
         except ValueError:
             print("filter_result 格式不正确，重新调用 filter_generator")
-            filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+            filter_result = await filter_generator.ainvoke({"user_input": user_input})
             _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
         print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
         
