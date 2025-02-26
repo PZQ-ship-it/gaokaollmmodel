@@ -50,7 +50,7 @@ from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
 from src.gaokaollm.agent.chains.score_filter_chain import create_score_filter_generator
 from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_requirement_classifier
-from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+from src.gaokaollm.agent.rag.mixrag.database_redis import RedisAccessor
 from src.gaokaollm.agent.rag.mixrag.entity import EntityManager  # 新增导入
 
 import langchain
@@ -67,7 +67,6 @@ class agentState(TypedDict):
     user_input: str                             # user question
     private_info: str                           # private information
 
-redis_db = RedisDatabase()
 # 预加载学校、专业数据
 entity_manager = EntityManager()
 print(f"学校数量：{len(entity_manager.schools)}")
@@ -203,24 +202,6 @@ def create_gaokao_agent(
             last_message = state["messages"][-1]
             user_input = last_message.content
             print("len(state['messages']):", len(state["messages"]))
-            # 检查消息数量
-            # if len(state["messages"]) >= 3:
-            #     last_3th_messages = state["messages"][-3]
-            #     ask_for_recommendation = await open_question_classification_classifier.ainvoke({"user_input": last_3th_messages.content})
-            #     if re.search(r'换一(?:换|批)', user_input) and ask_for_recommendation == "1":
-            #         last_message.additional_kwargs["retriever"] = "重新生成回复"
-            #         print("检测到用户输入中包含换一换或换一批请求")
-            #         return {"messages": [last_message]}
-            #     last_2th_messages = state["messages"][-2]
-            #     info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
-            #     if "是" in info_asking:
-            #         score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
-            #         province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
-            #         electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
-                    
-            #         if ("是" in score_given or "是" in province_given or "是" in electives_given) :         
-            #             await handle_missing_keys(state, last_message, user_input)
-            #             return {"messages": [last_message]}
     
             # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
@@ -294,32 +275,35 @@ def create_gaokao_agent(
                         last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
         return {"messages": []}
-    
-    async def handle_missing_keys(state: agentState, last_message, user_input):
-        private_info = state["private_info"]
-        print("private_info:", private_info)
-        redis_info = redis_db.get_key(private_info)
-        print("redis_info:", redis_info)
-        required_keys = ["score", "province_id", "elective_subjects"]
-        missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        print("missing_keys:", missing_keys)
+     
+    async def check_province_field(user_input: str, 
+                                   update_field: Callable[[str, str], None],
+                                   province_classifier, filter_generator) -> str:
+        """
+        检查、提取省份字段，并通过回调更新（不直接访问数据库）
+        """
         info_msgs = ""
-
-         # 检查省份字段
-        cls_res = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+        cls_res = await province_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
             try:
                 _, province, _, _ = extract_province_score_and_query_text(filter_result)
             except Exception:
                 province = ""
-            redis_db.update_key(private_info, {"province_id": province})
-            info_msgs += ("" if province else ";省份信息提取失败")
-        elif "否" in cls_res and "province_id" in missing_keys:
-            info_msgs += ";缺少省份信息"
-        
-        # 检查分数字段
-        cls_res = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+            update_field("province_id", province)
+            if not province:
+                info_msgs += ";省份信息提取失败"
+        return info_msgs
+    
+    async def check_score_field(user_input: str, 
+                                get_field: Callable[[str], str],
+                                update_field: Callable[[str, str], None],
+                                score_classifier, filter_generator) -> str:
+        """
+        检查、提取分数字段，并通过回调更新（不直接访问数据库）
+        """
+        info_msgs = ""
+        cls_res = await score_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
             print("call filter_generator for score")
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
@@ -328,13 +312,11 @@ def create_gaokao_agent(
                 score, _, _, _ = extract_province_score_and_query_text(filter_result)
             except Exception:
                 score = ""
-            # 将分数字段转换为 int，如转换失败则视为非法
             try:
                 score_int = int(score)
             except Exception:
                 score_int = None
-            # 从 Redis 获取省份编号；如果不存在，则传 0 采用最宽松规则
-            province_str = redis_db.get_key(private_info).get("province_id", 0)
+            province_str = get_field("province_id") or "0"
             try:
                 province_int = int(province_str)
             except Exception:
@@ -342,49 +324,93 @@ def create_gaokao_agent(
             if score_int is None or not check_score_valid(score_int, province_int):
                 info_msgs += ";分数信息非法"
             else:
-                redis_db.update_key(private_info, {"score": score})
+                update_field("score", score)
                 print("score:", score)
-        elif "否" in cls_res and "score" in missing_keys:
-            info_msgs += ";缺少分数信息"
-          
-        # 检查选考信息字段
-        cls_res = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+        return info_msgs
+    
+    async def check_electives_field(user_input: str,
+                                    get_field: Callable[[str], str],
+                                    update_field: Callable[[str, str], None],
+                                    electives_classifier, filter_generator) -> str:
+        """
+        检查、提取选考信息字段，并通过回调更新（不直接访问数据库）
+        """
+        info_msgs = ""
+        cls_res = await electives_classifier.ainvoke({"user_input": user_input})
         if "是" in cls_res:
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
             try:
                 _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
             except Exception:
                 subjects = ""
-            # 如果选考信息提取结果为字符串，则尝试转换为列表（以逗号分隔）
             if isinstance(subjects, str):
                 subjects_list = [s.strip() for s in subjects.split(",") if s.strip()]
             else:
                 subjects_list = subjects
-            # 从 Redis 中获取省份编号，若没有则传 0
-            province_str = redis_db.get_key(private_info).get("province_id", 0)
+            province_str = get_field("province_id") or "0"
             try:
                 province_int = int(province_str)
             except Exception:
                 province_int = 0
             if not check_elective_subjects_valid(subjects_list, province_int):
                 info_msgs += ";选考信息非法"
-            elif subjects_list != ""and subjects_list:
-                redis_db.update_key(private_info, {"elective_subjects": subjects})
+            elif subjects_list:
+                update_field("elective_subjects", subjects)
                 print("subjects:", subjects)
-            else:
-                pass
-        elif "否" in cls_res and "elective_subjects" in missing_keys:
+        return info_msgs
+    
+    
+    async def handle_missing_keys(state: agentState, last_message, user_input):
+        private_info = state["private_info"]
+        required_keys = ["score", "province_id", "elective_subjects"]
+        
+        # 使用 RedisAccessor 全面管理数据库访问
+        redis_accessor = RedisAccessor(private_info)
+        # 从 RedisAccessor 获取当前各字段的值
+        redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
+        print("redis_info:", redis_info)
+        
+        missing_keys = [key for key in required_keys if not redis_info.get(key)]
+        print("missing_keys:", missing_keys)
+        info_msgs = ""
+        
+        # 调用封装函数，传入 redis_accessor 的回调方法
+        info_msgs += await check_province_field(
+                        user_input,
+                        redis_accessor.update_field,
+                        detailed_intention_recognition_missing_province_classifier,
+                        filter_generator
+                    )
+        info_msgs += await check_score_field(
+                        user_input,
+                        redis_accessor.get_field,
+                        redis_accessor.update_field,
+                        detailed_intention_recognition_missing_score_classifier,
+                        filter_generator
+                    )
+        info_msgs += await check_electives_field(
+                        user_input,
+                        redis_accessor.get_field,
+                        redis_accessor.update_field,
+                        detailed_intention_recognition_missing_electives_classifier,
+                        filter_generator
+                    )
+        
+        # 再次通过 RedisAccessor 检查更新后的字段信息
+        redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
+        missing_keys = [key for key in required_keys if not redis_info.get(key)]
+        print("missing_keys after update:", missing_keys)
+        if "province_id" in missing_keys:
+            info_msgs += ";缺少省份信息"
+        if "score" in missing_keys:
+            info_msgs += ";缺少分数信息"
+        if "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
         
         if info_msgs:
             print("info_msgs:", info_msgs)
             last_message.additional_kwargs["info"] = info_msgs
         
-        # 从 Redis 中获取更新后的 missing_keys，并根据结果选择检索类型...
-        redis_info = redis_db.get_key(private_info)
-        missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        print("missing_keys after update:", missing_keys)
-        print("redis_info after update:", redis_info)
         if not missing_keys:
             last_message.additional_kwargs["retriever"] = "需要专门检索"
             print("需要专门检索")
@@ -397,14 +423,15 @@ def create_gaokao_agent(
         db_manager = DatabaseManager()
         
         private_info = state["private_info"]
-        # 从 redis 中读取存储的其它关键词数据
-        redis_info = redis_db.get_key(private_info)
-        score_str = redis_info.get("score", "")
-        province_str = redis_info.get("province_id", "")
+        # 使用 RedisAccessor 来获取 Redis 中存储的关键词
+        redis_accessor = RedisAccessor(private_info)
+        score_str = redis_accessor.get_field("score")
+        province_str = redis_accessor.get_field("province_id")
+        subjects_str = redis_accessor.get_field("elective_subjects")
         
         score = int(score_str) if score_str and score_str.isdigit() else None
         province = int(province_str) if province_str and province_str.isdigit() else None
-        subjects_str = redis_info.get("elective_subjects", "")
+        
         if not subjects_str:
             subjects = []
         elif subjects_str.strip().startswith('[') and subjects_str.strip().endswith(']'):
@@ -420,23 +447,21 @@ def create_gaokao_agent(
                 raise ValueError("Invalid elective_subjects format (empty subject found)")
         else:
             raise ValueError("Unexpected elective_subjects format")
+        
         print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
         
-        if state["messages"][-1].additional_kwargs.get("retriever") == "重新生成回复":
-            query_text_list = []
-        else:
-            # 获取用户本次会话的所有输入
-            all_user_inputs = get_all_user_inputs(state["messages"])
-            # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
+        # 获取用户本次会话的所有输入
+        all_user_inputs = get_all_user_inputs(state["messages"])
+        # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
+        filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
+        print("filter_result:", filter_result)
+        try:
+            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+        except ValueError:
+            print("filter_result 格式不正确，重新调用 filter_generator")
             filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-            print("filter_result:", filter_result)
-            try:
-                _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-            except ValueError:
-                print("filter_result 格式不正确，重新调用 filter_generator")
-                filter_result = await filter_generator.ainvoke({"user_input": all_user_inputs})
-                _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-            print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
+            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
+        print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
         
         # year 字段保持固定，其余从 Redis 和 filter_generator 获取
         year = 2024
@@ -528,15 +553,56 @@ def create_gaokao_agent(
     async def university_score_subject_requirement_criteria_func(state: agentState, type: str):
         db_manager = DatabaseManager()
         
-        # all_user_inputs = get_all_user_inputs(state["messages"])
+        # 获取当前用户输入
         user_input = state["messages"][-1].content
-        filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
 
+        # 调用 RedisAccessor 对省份、分数、选科三个信息进行更新和校验
+        private_info = state["private_info"]
+        redis_accessor = RedisAccessor(private_info)
+        info_msgs = ""
+        province_update = await check_province_field(
+                                user_input,
+                                redis_accessor.update_field,
+                                detailed_intention_recognition_missing_province_classifier,
+                                score_filter_generator
+                            )
+        score_update = await check_score_field(
+                                user_input,
+                                redis_accessor.get_field,
+                                redis_accessor.update_field,
+                                detailed_intention_recognition_missing_score_classifier,
+                                score_filter_generator
+                            )
+        electives_update = await check_electives_field(
+                                user_input,
+                                redis_accessor.get_field,
+                                redis_accessor.update_field,
+                                detailed_intention_recognition_missing_electives_classifier,
+                                score_filter_generator
+                            )
+        info_msgs += province_update + score_update + electives_update
+        
+        # 如果分数或选考存在非法情况，则在最后消息中设置标识参数
+        if "分数信息非法" in score_update:
+            state["messages"][-1].additional_kwargs["info"] = "分数信息非法"
+        if "选考信息非法" in electives_update:
+            state["messages"][-1].additional_kwargs["info"] = "选考信息非法"
+        
+        if state["messages"][-1].additional_kwargs["info"] != "":
+            return {"messages": [state["messages"][-1]]}
+
+        # 使用 Redis 中更新后的省份信息覆盖 filter 结果中的 province 字段（如果有）
+        updated_province = redis_accessor.get_field("province_id")
+    
+        # 调用过滤器获取其他查询条件
+        filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
+    
         # 解析过滤器结果
         university = None
         major = None
         year = None
-        province = None
+        # 如果 Redis 存在更新后的省份，则优先使用
+        province = updated_province if updated_province else None
         other_info = ""
         
         for line in filter_result.split('\n'):
@@ -547,17 +613,19 @@ def create_gaokao_agent(
                 major = line[3:].strip()
             elif line.startswith('年份：'):
                 year = line[3:].strip()
-            elif line.startswith('省份：'):
+            elif line.startswith('省份：') and not province:
+                # 仅当 Redis 中无更新时使用过滤器结果
                 province = line[3:].strip().replace("省","").replace("市","")
             elif line.startswith('其他信息：'):
                 other_info = line[5:].strip()
+    
         print("以下是选科/分数线查询条件：")
         print("university:", university)
         print("major:", major)
         print("year:", year)
         print("province:", province)
         print("other_info:", other_info)
-
+    
         score_results = None
         if university:
             if type == 'university_score':
@@ -582,16 +650,17 @@ def create_gaokao_agent(
                 )
                 print("score_results:", score_results)
                 system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的选科要求信息：")]
-
+    
             if score_results:
                 for result in score_results:
                     system_message_list.append(SystemMessage(content=str(result)))
             else:
-                system_message_list.append(SystemMessage(content="未找到相关分数线信息。"))
+                system_message_list.append(SystemMessage(content="未找到相关信息。"))
                 
             db_manager.close()
             return {"messages": system_message_list}
             
+        db_manager.close()
         return {"messages": []}
 
 
@@ -621,8 +690,8 @@ def create_gaokao_agent(
             if "非法" in info:
                 print("----非法输入----\n", info)
                 private_info = state["private_info"]
-                redis_info =redis_db.get_key(private_info)
-                province_str = redis_info.get("province_id", "")
+                redis_accessor = RedisAccessor(private_info)
+                province_str = redis_accessor.get_field("province_id")
                 if not province_str:
                     province_str = "未知"
                 else:
@@ -742,8 +811,6 @@ def create_gaokao_agent(
             return ["agent_node"]
         elif retriever_type == "需要选科要求检索":
             return ["subject_requirement_retriever_node"]
-        elif retriever_type == "重新生成回复":
-            return ["designed_retriever_node"]
         else:
             # 如果没有匹配的类型，返回默认节点
             return "agent_node"

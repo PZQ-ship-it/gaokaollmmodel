@@ -92,6 +92,18 @@ class RedisDatabase:
             empty_data = {field: "" for field in fields}
             return self.client.hmset(key, empty_data)
         return False
+    
+class RedisAccessor:
+    def __init__(self, uid: str):
+        self.uid = uid
+        self.redis_db = RedisDatabase()
+
+    def get_field(self, field: str) -> str:
+        data = self.redis_db.get_key(self.uid)
+        return data.get(field, "")
+
+    def update_field(self, field: str, value: str) -> None:
+        self.redis_db.update_key(self.uid, {field: value})
 
 # 示例使用（测试用，可根据需要删除）
 if __name__ == "__main__":
