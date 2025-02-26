@@ -177,7 +177,7 @@ def create_gaokao_agent(
                 history = get_all_user_inputs(state["messages"])
             print('HHHHHHHHH')
             print(user_input)
-            print(history)  
+            print(history) 
             intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
             print("intercept_generator_res:",intercept_generator_res)
             if intercept_generator_res =="是":
