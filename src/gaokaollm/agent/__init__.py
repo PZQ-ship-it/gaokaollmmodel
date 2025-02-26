@@ -204,23 +204,23 @@ def create_gaokao_agent(
             user_input = last_message.content
             print("len(state['messages']):", len(state["messages"]))
             # 检查消息数量
-            if len(state["messages"]) >= 3:
-                last_3th_messages = state["messages"][-3]
-                ask_for_recommendation = await open_question_classification_classifier.ainvoke({"user_input": last_3th_messages.content})
-                if re.search(r'换一(?:换|批)', user_input) and ask_for_recommendation == "1":
-                    last_message.additional_kwargs["retriever"] = "重新生成回复"
-                    print("检测到用户输入中包含换一换或换一批请求")
-                    return {"messages": [last_message]}
-                last_2th_messages = state["messages"][-2]
-                info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
-                if "是" in info_asking:
-                    score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
-                    province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
-                    electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
+            # if len(state["messages"]) >= 3:
+            #     last_3th_messages = state["messages"][-3]
+            #     ask_for_recommendation = await open_question_classification_classifier.ainvoke({"user_input": last_3th_messages.content})
+            #     if re.search(r'换一(?:换|批)', user_input) and ask_for_recommendation == "1":
+            #         last_message.additional_kwargs["retriever"] = "重新生成回复"
+            #         print("检测到用户输入中包含换一换或换一批请求")
+            #         return {"messages": [last_message]}
+            #     last_2th_messages = state["messages"][-2]
+            #     info_asking = await ask_for_info_classifier.ainvoke({"input": last_2th_messages.content})
+            #     if "是" in info_asking:
+            #         score_given = await detailed_intention_recognition_missing_score_classifier.ainvoke({"user_input": user_input})
+            #         province_given = await detailed_intention_recognition_missing_province_classifier.ainvoke({"user_input": user_input})
+            #         electives_given = await detailed_intention_recognition_missing_electives_classifier.ainvoke({"user_input": user_input})
                     
-                    if ("是" in score_given or "是" in province_given or "是" in electives_given) :         
-                        await handle_missing_keys(state, last_message, user_input)
-                        return {"messages": [last_message]}
+            #         if ("是" in score_given or "是" in province_given or "是" in electives_given) :         
+            #             await handle_missing_keys(state, last_message, user_input)
+            #             return {"messages": [last_message]}
     
             # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
