@@ -76,24 +76,36 @@ class EntityManager:
     
         return data_set
 
+    # ...existing code...
+    
     def school_exists(self, school: str) -> bool:
         """
         检查学校名称是否在数据中，
-        如果学校名称在数据中，则返回 True，
-        否则返回 False。
+        如果传入的字符串包含多个大学名称（用英文逗号隔开），
+        挨个查找，只要有一个存在则返回 True，否则返回 False。
         """
-        if school in self.schools:
-            return True
-        return False
-    
-
-    def major_exists(self, major: str) -> str:
-        """
-        采用模糊匹配检查专业名称，
-        如果查询的字符串是某个专业名称的子串，返回True，
-        否则返回 False。
-        """
-        for m in self.majors:
-            if major in m:
+        if not school:
+            return False
+        # 分割输入串，去掉首尾空格
+        candidates = [s.strip() for s in school.split(',') if s.strip()]
+        for candidate in candidates:
+            if candidate in self.schools:
                 return True
         return False
+
+    def major_exists(self, major: str) -> bool:
+        """
+        采用模糊匹配检查专业名称，
+        如果传入的字符串包含多个专业名称（用英文逗号隔开），
+        挨个查找，只要有一个匹配则返回 True，否则返回 False。
+        """
+        if not major:
+            return False
+        candidates = [m.strip() for m in major.split(',') if m.strip()]
+        for candidate in candidates:
+            for m in self.majors:
+                if candidate in m:
+                    return True
+        return False
+    
+    # ...existing code...
