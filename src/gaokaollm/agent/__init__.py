@@ -588,7 +588,7 @@ def create_gaokao_agent(
         if "选考信息非法" in electives_update:
             state["messages"][-1].additional_kwargs["info"] = "选考信息非法"
         
-        if state["messages"][-1].additional_kwargs["info"] != "":
+        if state["messages"][-1].additional_kwargs["info"]:
             return {"messages": [state["messages"][-1]]}
 
         # 使用 Redis 中更新后的省份信息覆盖 filter 结果中的 province 字段（如果有）
