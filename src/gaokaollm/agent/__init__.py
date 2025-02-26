@@ -603,7 +603,8 @@ def create_gaokao_agent(
         major = None
         year = None
         # 如果 Redis 存在更新后的省份，则优先使用
-        province = updated_province if updated_province else None
+        province_id = int(updated_province) if updated_province and updated_province.isdigit() else None
+        province = get_province_name(province_id) if province_id else ""
         other_info = ""
         
         for line in filter_result.split('\n'):
