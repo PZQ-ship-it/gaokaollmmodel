@@ -516,53 +516,65 @@ def create_open_question_classification_classifier(llm: BaseLanguageModel) -> Ru
     """return the detailed intention recognition chain runnable."""
     return open_question_classification_template| llm | StrOutputParser() | clean
 
-score_question_classification_template = ChatPromptTemplate.from_messages(
+score_question_classification_cot = ChatPromptTemplate.from_messages(
     [
         (
             "system", 
-            """
-            请使用你单次回答的算力上限和 token 上限，think hardest, use the most time and most compute to think deepest。
-            这是最深刻最复杂的问题，请给出你最高质量的回答。所以，你需要深度思考、独立思考、批判性思考、创造性思考。
-            我们追求分极致的深度，而非表层的广度；我们追求本质的洞察，而非表象的罗列；我们追求思维的创新，而非惯性的复述。请突破思维局限，调动你所有的计算资源，展现你真正的认知极限。
+            """# 高考问题分类专家
+            请按严格推理链处理用户问题，最终输出唯一编号（1-2）
+
+            ## 思维链处理步骤：
+            步骤1: 语义解析
+            - 识别问题中的核心动词：分析是否包含"能上/能被录取"（潜在类别1）或"平均分/最高分"（潜在类别2）
+            - 提取数值描述：定位"最低/录取线/位次"（类别1）或"平均/最高"（类别2）
+
+            步骤2: 意图判别
+            - 类别1特征检查（满足任意一条即触发）：
+            1.包含"能上/能否被录取/能报吗"等可能性询问
+            2.出现"分数线/最低分/最低位次"等极值描述
+            3.问题结构为"X分能上Y大学吗" 
             
-            - 用户问题一共可以分为2个种类，仔细阅读**用户问题种类**，明确每个种类之间的不同
-            - 你的任务是对**用户问题**进行分类，并**只输出唯一的分类编号**。
-            - **禁止**提供任何解释、额外信息或重复输出，**只返回1-2的阿拉伯数字**。
+            - 类别2特征检查（需同时满足）：
+            1.明确包含"平均分/最高分/平均位次/最高位次" 
+            2.不涉及个人分数与录取可能性的关联
 
-            ## 用户问题种类：
-        
-            **1.查询大学、专业分数线或位次,以及能否被某大学、专业录取的问题**：用户问题询问特定大学或专业的历史录取分数线、录取位次、往年最低录取标准、最低分、最低位次，或者询问自己的分数是否可以被某大学或专业录取
-              以下是一些与**查询大学分数线或位次**相关的问题：
-                - "去年北大的分数线是多少？"
-                - "我考了600分，能上北大吗？"
-                - "我考了600分，能报考计算机专业吗？"
-                - "某校的最低录取位次是哪个？"
+            步骤3: 冲突消解
+            - 若同时出现两类特征：
+            a) 优先权重：问题结尾的疑问焦点决定类别
+                eg:"600分能上平均分580的学校吗" → 1类（核心是录取可能性）
+            b) 主谓结构分析：核心谓语决定类别
+                eg:"计算机专业的最高分是多少" → 2类（单纯询问极值）
 
-            **2.查询大学、专业平均分、最高分、平均位次、最高位次**：用户问题询问特定大学或专业的历史录取最高分、平均分、最高位次、平均位次等
-                以下是一些与**查询大学平均分、最高分、平均位次、最高位次**相关的问题：
-                - "北大的最高分是多少？"
-                - "计算机的录取平均分数是多少？"
-                - "清华的录取最高位次是多少？"
-                - "某校的录取平均位次是多少？"
-            """
+            步骤4: 校验输出
+            - 强制格式检查：确保输出为1或2的阿拉伯数字
+            - 屏蔽机制：过滤任何解释性文字
+
+            ## 分类示例库：
+            [1类典型] 
+            - "我考了600分能报计算机吗？"（含可能性动词） 
+            - "某校去年最低位次？"（极值关键词）
+
+            [2类典型]
+            - "北大历史最高分是多少？"（明确最高分）
+            - "近三年计算机平均录取线"（统计值询问）"""
         ),
         (
             "user", 
-            """## 输出要求：
-            1.必须只返回 1 个编号（1-2）
-            2.禁止提供解释或额外信息
-            
-            ## 用户输入:
+            """请严格执行：
+            1. 按步骤分析但不显示过程
+            2. 输出仅含数字
+
+            问题文本：
             {user_input}
 
-            ## 回答："""
+            处理结果：
+            """
         )
     ]
 )
-
 def create_score_question_classification_classifier(llm: BaseLanguageModel) -> Runnable:
     """return the detailed intention recognition chain runnable."""
-    return score_question_classification_template| llm | StrOutputParser() | clean
+    return score_question_classification_cot| llm | StrOutputParser() | clean
 
 
 close_question_detail_classification_template = ChatPromptTemplate.from_messages(
