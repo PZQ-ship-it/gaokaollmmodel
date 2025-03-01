@@ -252,15 +252,19 @@ def create_gaokao_agent(
                         print("选科要求检索")
                         
                     elif close_question_classification_classifier_res == "2":
-                        score_intention = await score_question_classification_classifier.ainvoke({"user_input": user_input})
-                        print("score_intention:", score_intention)
-                        if score_intention == "1":
+                        contains_average = bool(re.search("平均", user_input))
+                        contains_highest = bool(re.search("最高", user_input))
+                        combined_field = contains_average or contains_highest
+                        if combined_field:
+                            info = ""
+                            if contains_average:
+                                info += "平均分或平均位次"
+                            if contains_highest:
+                                info += "最高分或最高位次"
+                            last_message.additional_kwargs["not_support_function"] = f"不支持的功能：{info}"
+                            # last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                        else:
                             last_message.additional_kwargs["retriever"] = "需要分数线检索"
-                            print("分数线检索")
-                        elif score_intention == "2":
-                            last_message.additional_kwargs["retriever"] = "不支持的功能"
-                            last_message.additional_kwargs["not_support_function"] = "不支持的功能：最高分、平均分、最高位次、平均位次等"
-                            print("不支持的功能")
                     elif close_question_classification_classifier_res == "3":
                         last_message.additional_kwargs["retriever"] = "不需要检索"
                         print("不需要检索")
@@ -640,8 +644,7 @@ def create_gaokao_agent(
                     other_info=other_info,
                     top_k=10
                 )
-                print("score_results:", score_results)
-                system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的分数线信息：")] 
+                header = f"为您查询到{university}，{year}年，{major}专业的分数线信息："
             elif type == 'subject_requirement':
                 score_results = db_manager.search_subject_requirement(
                     year=year,
@@ -651,21 +654,21 @@ def create_gaokao_agent(
                     other_info=other_info,
                     top_k=10
                 )
-                print("score_results:", score_results)
-                system_message_list = [SystemMessage(content=f"为您查询到{university}，{year}年，{major}专业的选科要求信息：")]
-    
+                header = f"为您查询到{university}，{year}年，{major}专业的选科要求信息："
+        
+            content_lines = [header]
             if score_results:
                 for result in score_results:
-                    system_message_list.append(SystemMessage(content=str(result)))
+                    content_lines.append(str(result))
             else:
-                system_message_list.append(SystemMessage(content="未找到相关信息。"))
-                
+                content_lines.append("未找到相关信息。")
+            
+            content = "\n".join(content_lines)
             db_manager.close()
-            return {"messages": system_message_list}
+            return {"messages": SystemMessage(content=content)}
             
         db_manager.close()
-        return {"messages": []}
-
+        return {"messages": SystemMessage(content="")}
 
     # LLM response
     async def agent_node(state: agentState):
