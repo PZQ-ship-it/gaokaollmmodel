@@ -179,7 +179,7 @@ summary_template = ChatPromptTemplate.from_messages(
             ### 对话历史：
             {history}
 
-            ### 输出摘要：
+            ### 请严格按照输出格式要求逐条输出摘要：
             """
         )
     ]
