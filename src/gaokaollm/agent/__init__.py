@@ -173,14 +173,14 @@ def create_gaokao_agent(
         if len(state["messages"]) > 2 and rewrite_generator is not None:    
             last_message = state["messages"][-1]
             user_input = last_message.content
-            # if len(state["messages"]) > 10:
-            #     history = get_all_user_inputs(state["messages"][-11:])
-            # else:
-            #     history = get_all_user_inputs(state["messages"])
-            # history = get_all_user_inputs(state["messages"])
+            if len(state["messages"]) > 10:
+                history = get_all_user_inputs(state["messages"][-11:])
+            else:
+                history = get_all_user_inputs(state["messages"])
+            history = get_all_user_inputs(state["messages"])
             print('HHHHHHHHH')
             print(user_input)
-            # print(history) 
+            print(history) 
             intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
             print("intercept_generator_res:",intercept_generator_res)
             if intercept_generator_res =="是":
@@ -190,31 +190,31 @@ def create_gaokao_agent(
             print("output_history:",output_history)
             summary_generator_res = await summary_generator.ainvoke({"history": output_history,"total_rounds":len(state["messages"])/2})
             print("summary_generator_res:",summary_generator_res)
-            if summary_generator_res:
-                # Process and format the summary into the required structure
-                summary_lines = summary_generator_res.strip().split("\n")
-                formatted_summary = []
+            # if summary_generator_res:
+            #     # Process and format the summary into the required structure
+            #     summary_lines = summary_generator_res.strip().split("\n")
+            #     formatted_summary = []
         
-                for line in summary_lines:
-                    formatted_summary.append(line)                
-                # Get user history and split into entries
-                user_history = get_all_user_inputs(state["messages"]).split("\n\n")
+            #     for line in summary_lines:
+            #         formatted_summary.append(line)                
+            #     # Get user history and split into entries
+            #     user_history = get_all_user_inputs(state["messages"]).split("\n\n")
                 
-                # Create the combined history with labels
-                combined_history = []
-                max_entries = max(len(formatted_summary), len(user_history))
+            #     # Create the combined history with labels
+            #     combined_history = []
+            #     max_entries = max(len(formatted_summary), len(user_history))
                 
-                for i in range(max_entries):
-                    if i < len(user_history):
-                        combined_history.append(f"[user_history] {user_history[i]}")
-                    if i < len(formatted_summary):
-                        combined_history.append(f"[agent_history] {formatted_summary[i]}")
+            #     for i in range(max_entries):
+            #         if i < len(user_history):
+            #             combined_history.append(f"[user_history] {user_history[i]}")
+            #         if i < len(formatted_summary):
+            #             combined_history.append(f"[agent_history] {formatted_summary[i]}")
                 
-                # Join the combined history
-                formatted_summary = "\n".join(combined_history)
-                print("formatted_summary:",formatted_summary)
+            #     # Join the combined history
+            #     formatted_summary = "\n".join(combined_history)
+            #     print("formatted_summary:",formatted_summary)
 
-            rewrite_user_input = await rewrite_generator.ainvoke({"history":formatted_summary, "user_input": user_input})
+            rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)
 
             if rewrite_user_input:
