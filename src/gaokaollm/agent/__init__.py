@@ -193,23 +193,9 @@ def create_gaokao_agent(
                 # Process and format the summary into the required structure
                 summary_lines = summary_generator_res.strip().split("\n")
                 formatted_summary = []
-                
-                # Extract summary entries using regex pattern
-                pattern = r'(\d+)[\.、]?\s*\[([^\]]+)\]\s*([^→]+)→\s*(.+)'
+        
                 for line in summary_lines:
-                    match = re.search(pattern, line)
-                    if match:
-                        num, time_label, intent, response = match.groups()
-                        formatted_entry = f"【摘要{num}】[{time_label}] {intent.strip()} → {response.strip()}"
-                        formatted_summary.append(formatted_entry)
-                
-                # If no matches found, include the raw summary
-                if len(formatted_summary) <= 1:
-                    formatted_summary.append(summary_generator_res)
-                
-                # Reverse formatted_summary to get chronological order (oldest first)
-                formatted_summary.reverse()
-                
+                    formatted_summary.append(line)                
                 # Get user history and split into entries
                 user_history = get_all_user_inputs(state["messages"]).split("\n\n")
                 
@@ -225,6 +211,7 @@ def create_gaokao_agent(
                 
                 # Join the combined history
                 formatted_summary = "\n".join(combined_history)
+                print("formatted_summary:",formatted_summary)
 
             rewrite_user_input = await rewrite_generator.ainvoke({"history":formatted_summary, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)
