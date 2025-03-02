@@ -261,6 +261,17 @@ def get_all_user_inputs(messages: List[BaseMessage]) -> str:
             user_inputs.append(message.content)
     return "\n\n".join(user_inputs)
 
+def get_all_agent_outputs(messages: List[BaseMessage]) -> str:
+    """
+    从传入的消息列表中提取所有 AIMessage 的内容，
+    并用两个换行符分隔后返回一个字符串。
+    """
+    agent_outputs: List[str] = []
+    for message in messages:
+        if isinstance(message, AIMessage):
+            agent_outputs.append(message.content)
+    return "\n\n".join(agent_outputs)
+
 def clean(res: str) -> str:
     res = re.sub(r'<think>.*?</think>','',res, flags=re.DOTALL)
     res = res.strip()

@@ -39,12 +39,12 @@ from src.gaokaollm.agent.chains.intention_recognition_chain import create_intent
 from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
-from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator
+from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator,create_summary_generator
 from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
-from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name
+from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
@@ -144,9 +144,11 @@ def create_gaokao_agent(
 
     rewrite_generator = None
     intercept_generator = None
+    summary_generator = None
     if rewrite:
         rewrite_generator = create_rewrite_generator(llm)
         intercept_generator = create_intercept_generator(llm)
+        summary_generator = create_summary_generator(llm)
 
     aggregation_generator = None
     if rewrite:
@@ -175,16 +177,56 @@ def create_gaokao_agent(
             #     history = get_all_user_inputs(state["messages"][-11:])
             # else:
             #     history = get_all_user_inputs(state["messages"])
-            history = get_all_user_inputs(state["messages"])
+            # history = get_all_user_inputs(state["messages"])
             print('HHHHHHHHH')
             print(user_input)
-            print(history) 
+            # print(history) 
             intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
             print("intercept_generator_res:",intercept_generator_res)
             if intercept_generator_res =="是":
                 last_message.additional_kwargs["hello"] = "社交型对话"
                 return {"messages": [last_message]}
-            rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
+            output_history = get_all_agent_outputs(state["messages"])
+            summary_generator_res = await summary_generator.ainvoke({"history": output_history,"total_rounds":len(state["messages"])/2})
+            print("subscribe_generator_res:",summary_generator_res)
+            if summary_generator_res:
+                # Process and format the summary into the required structure
+                summary_lines = summary_generator_res.strip().split("\n")
+                formatted_summary = []
+                
+                # Extract summary entries using regex pattern
+                pattern = r'(\d+)[\.、]?\s*\[([^\]]+)\]\s*([^→]+)→\s*(.+)'
+                for line in summary_lines:
+                    match = re.search(pattern, line)
+                    if match:
+                        num, time_label, intent, response = match.groups()
+                        formatted_entry = f"【摘要{num}】[{time_label}] {intent.strip()} → {response.strip()}"
+                        formatted_summary.append(formatted_entry)
+                
+                # If no matches found, include the raw summary
+                if len(formatted_summary) <= 1:
+                    formatted_summary.append(summary_generator_res)
+                
+                # Reverse formatted_summary to get chronological order (oldest first)
+                formatted_summary.reverse()
+                
+                # Get user history and split into entries
+                user_history = get_all_user_inputs(state["messages"]).split("\n\n")
+                
+                # Create the combined history with labels
+                combined_history = []
+                max_entries = max(len(formatted_summary), len(user_history))
+                
+                for i in range(max_entries):
+                    if i < len(user_history):
+                        combined_history.append(f"[user_history] {user_history[i]}")
+                    if i < len(formatted_summary):
+                        combined_history.append(f"[agent_history] {formatted_summary[i]}")
+                
+                # Join the combined history
+                formatted_summary = "\n".join(combined_history)
+
+            rewrite_user_input = await rewrite_generator.ainvoke({"history":formatted_summary, "user_input": user_input})
             print("rewrite_user_input:",rewrite_user_input)
 
             if rewrite_user_input:
