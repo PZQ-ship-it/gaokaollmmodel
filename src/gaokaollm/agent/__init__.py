@@ -186,9 +186,12 @@ def create_gaokao_agent(
             if intercept_generator_res =="是":
                 last_message.additional_kwargs["hello"] = "社交型对话"
                 return {"messages": [last_message]}
-            output_history = get_all_agent_outputs(state["messages"])
+            if len(state["messages"]) > 6:
+                output_history = get_all_agent_outputs(state["messages"][-6:0])
+            else:
+                output_history = get_all_agent_outputs(state["messages"])
             print("output_history:",output_history)
-            summary_generator_res = await summary_generator.ainvoke({"history": output_history,"total_rounds":len(state["messages"])/2})
+            summary_generator_res = await summary_generator.ainvoke({"history": output_history})
             print("summary_generator_res:",summary_generator_res)
             # if summary_generator_res:
             #     # Process and format the summary into the required structure

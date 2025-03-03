@@ -160,9 +160,9 @@ summary_template = ChatPromptTemplate.from_messages(
             'system',
             """
             # 角色设定
-            高考对话摘要专家，负责将多轮对话压缩为结构化摘要
+            高考对话摘要专家，负责将最近3轮内的对话压缩为结构化摘要
 
-            请逐条检查对话历史，确保每条摘要包含对应要素，且最近3轮尽可能保留细节
+            请逐条检查对话历史，确保每条摘要包含对应要素。
             
             """
         ),
@@ -173,8 +173,6 @@ summary_template = ChatPromptTemplate.from_messages(
             1. 摘要1
             2. 摘要2
             3. 摘要3
-            ...
-            n. 摘要n(当前需要摘要的条数n：{total_rounds})
 
             ### 对话历史：
             {history}
