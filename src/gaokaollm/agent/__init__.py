@@ -187,7 +187,7 @@ def create_gaokao_agent(
                 last_message.additional_kwargs["hello"] = "社交型对话"
                 return {"messages": [last_message]}
             if len(state["messages"]) > 6:
-                output_history = get_all_agent_outputs(state["messages"][-6:0])
+                output_history = get_all_agent_outputs(state["messages"][-6:])
             else:
                 output_history = get_all_agent_outputs(state["messages"])
             print("output_history:",output_history)
