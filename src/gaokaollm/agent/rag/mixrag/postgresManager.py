@@ -340,7 +340,10 @@ class DatabaseManager:
             else:
                 results = [(result[:-1], []) for result in results]
             
-            # 格式化所有结果（不再依据 top_k 截取）
+            # 应用 top_k 限制，确保只返回指定数量的结果
+            results = results[:top_k]
+            
+            # 格式化结果
             formatted_results = []
             for result in results:
                 row = result[0]

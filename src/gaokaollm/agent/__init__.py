@@ -296,7 +296,7 @@ def create_gaokao_agent(
                             if contains_highest:
                                 info += "最高分或最高位次"
                             last_message.additional_kwargs["not_support_function"] = f"不支持的功能：{info}"
-                            # last_message.additional_kwargs["retriever"] = "需要分数线检索"
+                            last_message.additional_kwargs["retriever"] = "需要分数线检索"
                         else:
                             last_message.additional_kwargs["retriever"] = "需要分数线检索"
                     elif close_question_classification_classifier_res == "3":
@@ -342,6 +342,7 @@ def create_gaokao_agent(
         """
         info_msgs = ""
         cls_res = await score_classifier.ainvoke({"user_input": user_input})
+        print("存在待提取的分数字段:", cls_res)
         if "是" in cls_res:
             print("call filter_generator for score")
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
@@ -718,12 +719,28 @@ def create_gaokao_agent(
             )
             messages.append(hint_message)
 
-        if (isinstance(last_message, HumanMessage)
-            and last_message.additional_kwargs.get("not_support_function") is not None):
+        # 检查是否是分数线查询结果，但包含不支持的功能标记
+        if (len(messages) > 0 and 
+            isinstance(messages[-1], SystemMessage) and 
+            messages[-2].additional_kwargs.get("retriever") == "需要分数线检索" and
+            messages[-2].additional_kwargs.get("not_support_function") is not None):
+            
+            # 处理同时包含分数线查询结果和不支持功能的情况
+            print("----分数线查询+不支持功能----\n")
+            not_support_info = messages[-2].additional_kwargs.get("not_support_function")
+            
             hint_message = SystemMessage(
-                content="当前情况是" + last_message.additional_kwargs.get("not_support_function") + generate_not_support_prompt()
+                content="当前情况是" + not_support_info + generate_not_support_prompt()
             )
             messages.append(hint_message)
+            
+        
+        # elif (isinstance(last_message, HumanMessage)
+        #     and last_message.additional_kwargs.get("not_support_function") is not None):
+        #     hint_message = SystemMessage(
+        #         content="当前情况是" + last_message.additional_kwargs.get("not_support_function") + generate_not_support_prompt()
+        #     )
+        #     messages.append(hint_message)
 
         if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("info") is not None:
             info = last_message.additional_kwargs.get("info")
@@ -781,7 +798,7 @@ def create_gaokao_agent(
                 )
             elif isinstance(last_message, SystemMessage) and (
                 messages[-2].additional_kwargs.get("safety") is not None or
-                messages[-2].additional_kwargs.get("not_support_function") is not None or
+                # messages[-2].additional_kwargs.get("not_support_function") is not None or
                 messages[-2].additional_kwargs.get("info") is not None
             ):
                 print("安全问题、不支持的功能、缺少信息情形：保留用户输入")
@@ -847,8 +864,8 @@ def create_gaokao_agent(
             return ["designed_retriever_node"]
         elif retriever_type == "需要分数线检索":
             return ["university_score_retriever_node"]
-        elif retriever_type == "不支持的功能":
-            return ["agent_node"]
+        # elif retriever_type == "不支持的功能":
+        #     return ["agent_node"]
         elif retriever_type == "需要选科要求检索":
             return ["subject_requirement_retriever_node"]
         else:
