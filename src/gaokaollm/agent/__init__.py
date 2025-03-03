@@ -177,7 +177,7 @@ def create_gaokao_agent(
                 history = get_all_user_inputs(state["messages"][-11:])
             else:
                 history = get_all_user_inputs(state["messages"])
-            history = get_all_user_inputs(state["messages"])
+            # history = get_all_user_inputs(state["messages"])
             print('HHHHHHHHH')
             print(user_input)
             print(history) 
