@@ -153,6 +153,7 @@ async def main() -> None:
                   "private_info": private_info}
           # 非流式调用
         state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
+        print(state["messages"][-1].content)
         
 #   # 将 state["messages"] 写入 log.txt
 #         with open("log.txt", "a", encoding="utf-8") as f:
@@ -188,5 +189,5 @@ async def main() -> None:
         #         if msg.tool_call_chunks:
         #             print(gathered.tool_calls)
 
-
+asyncio.run(main())
 
