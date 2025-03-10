@@ -70,8 +70,8 @@ class agentState(TypedDict):
 
 # 预加载学校、专业数据
 entity_manager = EntityManager()
-# print(f"学校数量：{len(entity_manager.schools)}")
-# print(f"专业数量：{len(entity_manager.majors)}")
+print(f"学校数量：{len(entity_manager.schools)}")
+print(f"专业数量：{len(entity_manager.majors)}")
 
 def create_gaokao_agent(
     llm: BaseLanguageModel,                             # 用于关键词提取的普通llm
@@ -157,15 +157,15 @@ def create_gaokao_agent(
 
 
     # hazard content detection
-    async def security_check_node(state: agentState,writer: StreamWriter):
+    async def security_check_node(state: agentState):
         last_message = state["messages"][-1]
         user_input = last_message.content
-        # # print("user_input:", user_input)
+        # print("user_input:", user_input)
         if safety_classifier is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
             safety_res = await safety_classifier.ainvoke({"user_input": user_input})
-            writer("用户输入通过安全检测")
+            # writer("用户输入通过安全检测")
             if "危险" in safety_res:
                 last_message.additional_kwargs["safety"] = "存在隐藏风险"
                 return {"messages": [last_message], "user_input":user_input}
@@ -180,11 +180,11 @@ def create_gaokao_agent(
             else:
                 history = get_all_user_inputs(state["messages"])
             # history = get_all_user_inputs(state["messages"])
-            # # print('HHHHHHHHH')
-            # # print(user_input)
-            # # print(history) 
+            # print('HHHHHHHHH')
+            # print(user_input)
+            # print(history) 
             intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
-            # # print("intercept_generator_res:",intercept_generator_res)
+            # print("intercept_generator_res:",intercept_generator_res)
             if intercept_generator_res =="是":
                 last_message.additional_kwargs["hello"] = "社交型对话"
                 return {"messages": [last_message]}
@@ -192,9 +192,9 @@ def create_gaokao_agent(
                 output_history = get_all_agent_outputs(state["messages"][-6:])
             else:
                 output_history = get_all_agent_outputs(state["messages"])
-            # # print("output_history:",output_history)
+            # print("output_history:",output_history)
             summary_generator_res = await summary_generator.ainvoke({"history": output_history})
-            # # print("summary_generator_res:",summary_generator_res)
+            # print("summary_generator_res:",summary_generator_res)
             # if summary_generator_res:
             #     # Process and format the summary into the required structure
             #     summary_lines = summary_generator_res.strip().split("\n")
@@ -217,16 +217,16 @@ def create_gaokao_agent(
                 
             #     # Join the combined history
             #     formatted_summary = "\n".join(combined_history)
-            #     # print("formatted_summary:",formatted_summary)
+            #     print("formatted_summary:",formatted_summary)
 
             rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
-            # # print("rewrite_user_input:",rewrite_user_input)
+            # print("rewrite_user_input:",rewrite_user_input)
 
             if rewrite_user_input:
                 # aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input,"user_input": user_input})
                 match = re.search(r'改写结果：\s*(.*?)\s*步骤5:', rewrite_user_input)
                 aggregation_res = match.group(1).strip() if match else rewrite_user_input
-                # # print("aggregation_res",aggregation_res)
+                # print("aggregation_res",aggregation_res)
             
             last_message.content = aggregation_res
             return {"messages": [last_message], "user_input": aggregation_res}
@@ -237,7 +237,7 @@ def create_gaokao_agent(
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
             user_input = last_message.content
-            # # print("len(state['messages']):", len(state["messages"]))
+            # print("len(state['messages']):", len(state["messages"]))
     
             # 原有意图识别
             intention_res = await intention_recognition_classifier.ainvoke({"user_input": user_input})
@@ -249,7 +249,7 @@ def create_gaokao_agent(
             elif "是" in intention_res:
                 # 使用 score_filter_generator 获取用户输入中的专业和学校名
                 filter_result = await score_filter_generator.ainvoke({"user_input": user_input})
-                # # print("filter_result:", filter_result)
+                # print("filter_result:", filter_result)
                 major = None
                 school = None
                 for line in filter_result.split('\n'):
@@ -262,17 +262,17 @@ def create_gaokao_agent(
                         school = line[3:].strip()
                         if school == "无":
                             school = None          
-                # # print("major:", major)
-                # # print("school:", school)
+                # print("major:", major)
+                # print("school:", school)
                 # 引入 EntityManager 进行查找
                 major_exists = entity_manager.major_exists(major) if major else False
                 school_exists = entity_manager.school_exists(school) if school else False
-                # # print("major_exists:", major_exists)
-                # # print("school_exists:", school_exists)
+                # print("major_exists:", major_exists)
+                # print("school_exists:", school_exists)
                 if major_exists or school_exists:
                     if major_exists and not school_exists :
                         create_close_question_detail_classification_classifier_res = await close_question_detail_classification_classifier.ainvoke({"user_input": user_input})
-                        # # print("create_close_question_detail_classification_classifier_res:", create_close_question_detail_classification_classifier_res)
+                        # print("create_close_question_detail_classification_classifier_res:", create_close_question_detail_classification_classifier_res)
                         if create_close_question_detail_classification_classifier_res == "1":
                             await handle_missing_keys(state, last_message, user_input)  
                             return {"messages": [last_message]}     
@@ -281,11 +281,11 @@ def create_gaokao_agent(
                     else:
                         pass
                     close_question_classification_classifier_res = await close_question_classification_classifier.ainvoke({"user_input": user_input})
-                    # # print("close_question_classification_classifier_res:", close_question_classification_classifier_res)
+                    # print("close_question_classification_classifier_res:", close_question_classification_classifier_res)
                     if close_question_classification_classifier_res == "1":
                         # 选科要求
                         last_message.additional_kwargs["retriever"] = "需要选科要求检索"
-                        # # print("选科要求检索")
+                        # print("选科要求检索")
                         
                     elif close_question_classification_classifier_res == "2":
                         contains_average = bool(re.search("平均", user_input))
@@ -303,12 +303,12 @@ def create_gaokao_agent(
                             last_message.additional_kwargs["retriever"] = "需要分数线检索"
                     elif close_question_classification_classifier_res == "3":
                         last_message.additional_kwargs["retriever"] = "不需要检索"
-                        # # print("不需要检索")
+                        # print("不需要检索")
                     else:
                         pass
                 else:
                     open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
-                    # # print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
+                    # print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
                     if open_question_classification_classifier_res == "1":
                         await handle_missing_keys(state, last_message, user_input)         
                     elif open_question_classification_classifier_res == "2":
@@ -344,11 +344,11 @@ def create_gaokao_agent(
         """
         info_msgs = ""
         cls_res = await score_classifier.ainvoke({"user_input": user_input})
-        # # print("存在待提取的分数字段:", cls_res)
+        # print("存在待提取的分数字段:", cls_res)
         if "是" in cls_res:
-            # # print("call filter_generator for score")
+            # print("call filter_generator for score")
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            # # print("filter_result:", filter_result)
+            # print("filter_result:", filter_result)
             try:
                 score, _, _, _ = extract_province_score_and_query_text(filter_result)
             except Exception:
@@ -368,8 +368,8 @@ def create_gaokao_agent(
                 update_field("score", score)
                 if check_score_low(score_int, province_int):
                     info_msgs += ";分数过低"
-                    # # print("分数过低")
-                # # print("score:", score)
+                    # print("分数过低")
+                # print("score:", score)
         return info_msgs
     
     async def check_electives_field(user_input: str,
@@ -400,7 +400,7 @@ def create_gaokao_agent(
                 info_msgs += ";选考信息非法"
             elif subjects_list:
                 update_field("elective_subjects", subjects)
-                # # print("subjects:", subjects)
+                # print("subjects:", subjects)
         return info_msgs
     
     
@@ -412,10 +412,10 @@ def create_gaokao_agent(
         redis_accessor = RedisAccessor(private_info)
         # 从 RedisAccessor 获取当前各字段的值
         redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
-        # # print("redis_info:", redis_info)
+        # print("redis_info:", redis_info)
         
         missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        # # print("missing_keys:", missing_keys)
+        # print("missing_keys:", missing_keys)
         info_msgs = ""
         
         # 调用封装函数，传入 redis_accessor 的回调方法
@@ -443,7 +443,7 @@ def create_gaokao_agent(
         # 再次通过 RedisAccessor 检查更新后的字段信息
         redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
         missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        # # print("missing_keys after update:", missing_keys)
+        # print("missing_keys after update:", missing_keys)
         if "province_id" in missing_keys:
             info_msgs += ";缺少省份信息"
         if "score" in missing_keys:
@@ -454,18 +454,18 @@ def create_gaokao_agent(
             info_msgs += ";分数过低"
         
         if info_msgs:
-            # print("info_msgs:", info_msgs)
+            print("info_msgs:", info_msgs)
             last_message.additional_kwargs["info"] = info_msgs
         
         if not missing_keys and (not info_msgs or "分数过低" not in info_msgs):
             last_message.additional_kwargs["retriever"] = "需要专门检索"
-            # print("需要专门检索")
+            print("需要专门检索")
         else:
             last_message.additional_kwargs["retriever"] = "不需要检索"
-            # print("不需要检索")
+            print("不需要检索")
 
     async def designed_retriever_node(state: agentState):
-        # print('designed retriever using redis keywords')
+        print('designed retriever using redis keywords')
         db_manager = DatabaseManager()
         last_message = state["messages"][-1]
         private_info = state["private_info"]
@@ -494,32 +494,32 @@ def create_gaokao_agent(
         else:
             raise ValueError("Unexpected elective_subjects format")
         
-        # print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
+        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
         
         # 本次用户输入
         user_input = state["messages"][-1].content
         
         # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
         filter_result = await filter_generator.ainvoke({"user_input": user_input})
-        # print("filter_result:", filter_result)
+        print("filter_result:", filter_result)
         try:
             _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
         except ValueError:
-            # print("filter_result 格式不正确，重新调用 filter_generator")
+            print("filter_result 格式不正确，重新调用 filter_generator")
             filter_result = await filter_generator.ainvoke({"user_input": user_input})
             _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-        # print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
+        print("从 filter_generator 获取到 query_text_list: %s" % query_text_list)
         
         # year 字段保持固定，其余从 Redis 和 filter_generator 获取
         year = 2024
         # 首先调用 search_with_filters
         retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
-        # print("search_with_filters result:", retriever_dict)
+        print("search_with_filters result:", retriever_dict)
         
         # 检查 search_with_filters 返回的分层结果是否均为空（使用分层 keys："可冲击", "较稳妥", "可保底"）
         if (isinstance(retriever_dict, dict)
             and any(len(retriever_dict.get(seg, [])) == 0 for seg in ["可冲击", "较稳妥", "可保底"])):
-            # print("分层搜索结果为空，调用 search_without_segmentation")
+            print("分层搜索结果为空，调用 search_without_segmentation")
             # 调用新实现的 search_without_segmentation，不进行分层
             overall_results = db_manager.search_without_segmentation(year, province, score, query_text_list, subjects, top_k=30)
             # 保留9个结果，调用 rerank 排序（以列表形式调用）
@@ -579,7 +579,7 @@ def create_gaokao_agent(
             else:
                 label = "【可保底】"
             volunteer_list.append(f"第{i+1}志愿: {label}{item} ")
-        # print("重排序后志愿列表:", volunteer_list)
+        print("重排序后志愿列表:", volunteer_list)
         db_manager.close()
         return {
             "messages": [
@@ -590,11 +590,11 @@ def create_gaokao_agent(
  
     # 查询大学分数线信息
     async def university_score_retriever_node(state: agentState):
-        # print('university score retriever')
+        print('university score retriever')
         return await university_score_subject_requirement_criteria_func(state, "university_score")    
 
     async def subject_requirement_retriever_node(state: agentState):
-        # print('subject requirement retriever')
+        print('subject requirement retriever')
         return await university_score_subject_requirement_criteria_func(state, "subject_requirement")
     
 
@@ -669,12 +669,12 @@ def create_gaokao_agent(
             elif line.startswith('其他信息：'):
                 other_info = line[5:].strip()
     
-        # print("以下是选科/分数线查询条件：")
-        # print("university:", university)
-        # print("major:", major)
-        # print("year:", year)
-        # print("province:", province)
-        # print("other_info:", other_info)
+        print("以下是选科/分数线查询条件：")
+        print("university:", university)
+        print("major:", major)
+        print("year:", year)
+        print("province:", province)
+        print("other_info:", other_info)
     
         score_results = None
         if university:
@@ -721,7 +721,7 @@ def create_gaokao_agent(
         # hint message will disappear in the next round of conversation
         if (isinstance(last_message, HumanMessage)
             and last_message.additional_kwargs.get("safety") is not None):
-            # print("----safty problem----\n")
+            print("----safty problem----\n")
             hint_message = SystemMessage(
                 content=generate_safety_prompt()
             )
@@ -734,7 +734,7 @@ def create_gaokao_agent(
             messages[-2].additional_kwargs.get("not_support_function") is not None):
             
             # 处理同时包含分数线查询结果和不支持功能的情况
-            # print("----分数线查询+不支持功能----\n")
+            print("----分数线查询+不支持功能----\n")
             not_support_info = messages[-2].additional_kwargs.get("not_support_function")
             
             hint_message = SystemMessage(
@@ -746,7 +746,7 @@ def create_gaokao_agent(
         if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("info") is not None:
             info = last_message.additional_kwargs.get("info")
             if "非法" in info:
-                # print("----非法输入----\n", info)
+                print("----非法输入----\n", info)
                 private_info = state["private_info"]
                 redis_accessor = RedisAccessor(private_info)
                 province_str = redis_accessor.get_field("province_id")
@@ -759,7 +759,7 @@ def create_gaokao_agent(
                 )
                 messages.append(hint_message)
             elif "缺少" in info:
-                # print("----缺少信息----\n", info)
+                print("----缺少信息----\n", info)
                 hint_message = SystemMessage(
                 content="当前缺少的信息有" + info + generate_get_message_prompt()
                 )
@@ -785,7 +785,7 @@ def create_gaokao_agent(
                 # 创建包含用户信息的低分提示
                 customized_prompt = f"【用户信息】\n• 省份：{province_name}\n• 分数：{user_score}\n• 2024年最低投档线：{min_threshold}\n\n" + generate_low_score_prompt()
                 
-                # print(f"----分数过低----\n省份：{province_name}，分数：{user_score}，最低投档线：{min_threshold}")
+                print(f"----分数过低----\n省份：{province_name}，分数：{user_score}，最低投档线：{min_threshold}")
                 return {"messages":[
                     AIMessage(
                         content=customized_prompt
@@ -796,13 +796,13 @@ def create_gaokao_agent(
         if(isinstance(last_message, SystemMessage)):
             last_2th_message = state["messages"][-2]
             if last_2th_message.additional_kwargs.get("retriever") == "需要专门检索":
-                # print("----定制化回答----\n")
+                print("----定制化回答----\n")
                 hint_message = SystemMessage(
                     content=generate_designed_agent_prompt()
                 )
                 messages.append(hint_message)
             elif last_2th_message.additional_kwargs.get("retriever") == "高分/低分定制":
-                # print("----高分/低分定制----\n")
+                print("----高分/低分定制----\n")
                 hint_message = SystemMessage(
                     content=generate_high_or_low_score_agent_prompt()
                 )
@@ -813,12 +813,12 @@ def create_gaokao_agent(
             pass
         # trunction
         # 根据不同情形选择不同的截断配置
-        # print("messages before truncation:", messages)
+        print("messages before truncation:", messages)
         trunc_config = llm_truncation_config
         last_message = messages[-1] if messages else None
         if last_message:
             if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("hello") is not None:
-                # print("社交型对话：保留用户输入")
+                print("社交型对话：保留用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
                     max_tokens=1,
@@ -830,7 +830,7 @@ def create_gaokao_agent(
                 # messages[-2].additional_kwargs.get("not_support_function") is not None or
                 messages[-2].additional_kwargs.get("info") is not None
             ):
-                # print("安全问题、不支持的功能、缺少信息情形：保留用户输入")
+                print("安全问题、不支持的功能、缺少信息情形：保留用户输入")
                 # hint_message 不计入 保留用户输入
                 trunc_config = TruncationConfig(
                     token_counter=len,      # 这里按消息条数计算
@@ -840,7 +840,7 @@ def create_gaokao_agent(
                 )
             elif len(messages) >= 3 and isinstance(messages[-3], SystemMessage) and (messages[-4].additional_kwargs.get("retriever") == "需要专门检索" or messages[-4].additional_kwargs.get("retriever") == "高分/低分定制"):
                 # 定制化回答情形：保留系统消息、 以及最后一次用户输入
-                # print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
+                print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
                     max_tokens=3,
@@ -857,7 +857,7 @@ def create_gaokao_agent(
         else:
             windowed_messages = messages
 
-        # print("windowed_messages:", windowed_messages)
+        print("windowed_messages:", windowed_messages)
 
         agent_output = await agent.ainvoke(
             {
@@ -886,7 +886,7 @@ def create_gaokao_agent(
     def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
         retriever_type = last_message.additional_kwargs.get("retriever")
-        # print(retriever_type)
+        print(retriever_type)
         if retriever_type == "不需要检索":
             return "agent_node"
         elif retriever_type ==  "需要专门检索":

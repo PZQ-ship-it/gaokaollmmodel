@@ -152,9 +152,8 @@ async def main() -> None:
         _input = {"messages": [message],
                   "private_info": private_info}
           # 非流式调用
-#         state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
-#         print('====test========')
-#         print(state["messages"])
+        state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
+        
 #   # 将 state["messages"] 写入 log.txt
 #         with open("log.txt", "a", encoding="utf-8") as f:
 #             f.write("====test========\n")
@@ -171,12 +170,11 @@ async def main() -> None:
         #         print("\n\n")
 
         # 流式调用：自定义流式输出
-        async for chunk in agent.astream(input=_input,stream_mode="custom"):
-            print(chunk, flush=True)
-
+        # async for chunk in agent.astream(input=_input,stream_mode="custom"):
+        #     print(chunk, flush=True)
         # 流式调用：流式传输 LLM 令牌
         # first = True
-        # async for msg, metadata in agent.astream(input=_input, config={"configurable": {"thread_id": thread_id}}, stream_mode="messages"):
+        # async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
         #     if msg.content:
         #         print(msg.content, end="|", flush=True)
 
@@ -189,8 +187,6 @@ async def main() -> None:
 
         #         if msg.tool_call_chunks:
         #             print(gathered.tool_calls)
-
-asyncio.run(main())
 
 
 
