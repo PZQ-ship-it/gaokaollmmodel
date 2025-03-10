@@ -97,7 +97,48 @@ province_name_dict = {
     "澳门": 34,
 }
 
+
+
 province_id_dict = {v:k for k, v in province_name_dict.items()}
+
+province_score_line_dic = {
+    "北京": 120,
+    "天津": 120,
+    "河北": 200,
+    "山西": 180,
+    "内蒙古": 160,
+    "辽宁": 150,
+    "吉林": 150,
+    "黑龙江": 160,
+    "上海": 100,
+    "江苏": 220,
+    "浙江": 269,
+    "安徽": 200,
+    "福建": 220,
+    "江西": 240,
+    "山东": 150,
+    "河南": 185,
+    "湖北": 200,
+    "湖南": 200,
+    "广东": 200,
+    "广西": 200,
+    "海南": 250,
+    "重庆": 180,
+    "四川": 150,
+    "贵州": 180,
+    "云南": 200,
+    "西藏": 214,
+    "陕西": 150,
+    "甘肃": 160,
+    "青海": 120,
+    "宁夏": 200,
+    "新疆": 140,
+    "台湾": 0,    
+    "香港": 0,    
+    "澳门": 0     
+}
+
+
 def get_province_name(province_id: int) -> str:
     """
     根据省份编号返回省份名称。
@@ -405,3 +446,30 @@ def check_elective_subjects_valid(electives: list, province_id: int) -> bool:
 
     # 对于其他省份，只要求每项为非空字符串即可
     return True
+
+def check_score_low(score: int, province_id: int = None) -> bool:
+    """
+    检查分数是否达到该省投档线：
+      - 如果提供了省份，检查分数是否达到该省的投档线
+      - 如果没有提供省份，按照最宽松的标准（所有省份中最低的投档线）进行检查
+      
+    Args:
+        score: 需要检查的分数
+        province: 省份名称（可选）
+        
+    Returns:
+        bool: 如果分数达到或超过投档线则返回 True，否则返回 False
+    """
+    if not isinstance(score, int) or score < 0:
+        return True
+    
+    if province_id ==0:
+        return False
+    elif province_id is not None:
+        province = get_province_name(province_id)
+    
+    if province is not None and province in province_score_line_dic:
+        # 检查是否达到特定省份的投档线
+        return score < province_score_line_dic[province]
+    else:
+        pass

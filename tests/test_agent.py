@@ -8,7 +8,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from src.gaokaollm.agent import create_gaokao_agent
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, AIMessageChunk
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import MemorySaver
@@ -23,6 +23,7 @@ async def main() -> None:
     llm = ChatOllama(
         model="qwen2.5:7b",
         temperature=0.0
+        # stream=True
     )
     # core_llm = ChatOllama(
     #     # model='deepseek-r1:14b',
@@ -96,7 +97,7 @@ async def main() -> None:
     # # "我的高考分数是650分，录取省份是河北，选了物理、化学、生物，请提供志愿建议",
     
     # # 测试样例 7：浙江录取线，中间分数
-    # "我考了550分，高考省份是浙江，选科有技术、地理，对师范类专业感兴趣，能帮我看看怎么填报吗",
+    "我考了550分，高考省份是浙江，选科有技术、地理，对师范类专业感兴趣，能帮我看看怎么填报吗",
     
     # # 测试样例 8：上海录取线，没有提供选科
     # "我的分数是600分，录取省份是上海，能给一些志愿填报的建议吗",
@@ -111,10 +112,10 @@ async def main() -> None:
     # "我选了物理、化学，能报考哪些理工类专业?"
     # 测试样例 10：浙江录取线，高分且有明确偏好
     # "我想报计算机专业，请给予志愿填报建议",
-    # "我考了580分，想报计计算机专业",
-    "北京大学的最低分和平均分分别是多少？",
-    "北京大学的最低分是多少？",
-    "北京大学的平均分是多少？"
+    # "我考了180分，来自浙江省，选科理化生，想报计算机专业"
+    # "北京大学的最低分和平均分分别是多少？",
+    # "北京大学的最低分是多少？",
+    # "北京大学的平均分是多少？"
     # "我选了物理、化学、生物，我能报考计算机专业吗?",
     # "我考了600分，录取省份是浙江，选科是历史、地理、政治，我想报计算机专业，偏好杭州和上海的学校，请给予志愿填报建议",
     # "我来自河北，考了500分，选了历史政治生物，想读金融专业，请为我推荐志愿",
@@ -150,12 +151,46 @@ async def main() -> None:
         message = HumanMessage(content=case)
         _input = {"messages": [message],
                   "private_info": private_info}
-        state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
-        print('====test========')
-        print(state["messages"])
-  # 将 state["messages"] 写入 log.txt
-        with open("log.txt", "a", encoding="utf-8") as f:
-            f.write("====test========\n")
-            f.write(str(state["messages"]) + "\n")
+          # 非流式调用
+#         state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
+#         print('====test========')
+#         print(state["messages"])
+#   # 将 state["messages"] 写入 log.txt
+#         with open("log.txt", "a", encoding="utf-8") as f:
+#             f.write("====test========\n")
+#             f.write(str(state["messages"]) + "\n")
+        # 流式调用：完整状态流式输出
+        # async for chunk in agent.astream(input=_input, config={"configurable": {"thread_id": thread_id}}, stream_mode="values"):
+        #     chunk["messages"][-1].pretty_print()
+
+        # 流式调用：状态更新流式输出
+        # async for chunk in agent.astream(input=_input, config={"configurable": {"thread_id": thread_id}},  stream_mode="updates"):
+        #     for node, values in chunk.items():
+        #         print(f"Receiving update from node: '{node}'")
+        #         print(values)
+        #         print("\n\n")
+
+        # 流式调用：自定义流式输出
+        async for chunk in agent.astream(input=_input,stream_mode="custom"):
+            print(chunk, flush=True)
+
+        # 流式调用：流式传输 LLM 令牌
+        # first = True
+        # async for msg, metadata in agent.astream(input=_input, config={"configurable": {"thread_id": thread_id}}, stream_mode="messages"):
+        #     if msg.content:
+        #         print(msg.content, end="|", flush=True)
+
+        #     if isinstance(msg, AIMessageChunk):
+        #         if first:
+        #             gathered = msg
+        #             first = False
+        #         else:
+        #             gathered = gathered + msg
+
+        #         if msg.tool_call_chunks:
+        #             print(gathered.tool_calls)
 
 asyncio.run(main())
+
+
+
