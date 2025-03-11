@@ -456,7 +456,7 @@ def create_gaokao_agent(
             print("info_msgs:", info_msgs)
             last_message.additional_kwargs["info"] = info_msgs
         
-        if not missing_keys:
+        if not missing_keys and (not info_msgs or "分数过低" not in info_msgs):
             last_message.additional_kwargs["retriever"] = "需要专门检索"
             print("需要专门检索")
         else:
