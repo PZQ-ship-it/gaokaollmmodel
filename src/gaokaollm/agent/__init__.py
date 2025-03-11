@@ -788,9 +788,9 @@ def create_gaokao_agent(
                 
                 # 创建包含用户信息的低分提示
                 customized_prompt = f"""## 【用户信息】
-                - 省份：{province_name}
-                - 分数：{user_score}
-                - 2024年最低投档线：{min_threshold}
+                省份：{province_name}
+                分数：{user_score}
+                2024年最低投档线：{min_threshold}
                 
                 {generate_low_score_prompt()}"""
                 
