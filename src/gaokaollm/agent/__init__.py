@@ -365,6 +365,9 @@ def create_gaokao_agent(
                 info_msgs += ";分数信息非法"
             else:
                 update_field("score", score)
+                if check_score_low(score_int, province_int):
+                    info_msgs += ";分数过低"
+                    print("分数过低")
                 print("score:", score)
         return info_msgs
     
@@ -446,6 +449,8 @@ def create_gaokao_agent(
             info_msgs += ";缺少分数信息"
         if "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
+        if "分数过低" in info_msgs:
+            info_msgs += ";分数过低"
         
         if info_msgs:
             print("info_msgs:", info_msgs)
