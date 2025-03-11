@@ -28,6 +28,7 @@ from langchain_core.agents import AgentAction, AgentFinish
 from langchain_core.language_models import BaseLanguageModel
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable
+from langchain_core.runnables import RunnableConfig
 from langchain_text_splitters import TextSplitter
 from typing_extensions import Optional
 import pandas as pd
@@ -40,11 +41,11 @@ from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator,create_summary_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt
+from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt,generate_designed_retriever_prompt,generate_get_message_prompt,generate_designed_agent_prompt,generate_not_support_prompt,generate_wrong_message_prompt,generate_high_or_low_score_agent_prompt,generate_low_score_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
-from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs
+from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs,check_score_low,province_score_line_dic
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
@@ -706,7 +707,7 @@ def create_gaokao_agent(
         return {"messages": SystemMessage(content="")}
 
     # LLM response
-    async def agent_node(state: agentState):
+    async def agent_node(state: agentState,config: RunnableConfig):
         messages = state["messages"][:]
         last_message = state["messages"][-1]
 
@@ -756,12 +757,39 @@ def create_gaokao_agent(
                 hint_message = SystemMessage(
                 content="检测到非法输入，请根据非法信息提示和用户省份提示用户检查信息"+"当前用户省份为"+province_str+"，非法信息包括"+info+generate_wrong_message_prompt()
                 )
-            else:
-                print("----缺少信息----\n", info)
+                messages.append(hint_message)
+            elif "缺少" in info:
                 hint_message = SystemMessage(
                 content="当前缺少的信息有" + info + generate_get_message_prompt()
                 )
-            messages.append(hint_message)
+                messages.append(hint_message)
+        
+            elif "分数过低" in info:
+                # 获取用户省份和分数信息
+                private_info = state["private_info"]
+                redis_accessor = RedisAccessor(private_info)
+                
+                # 获取省份信息
+                province_id_str = redis_accessor.get_field("province_id")
+                province_id = int(province_id_str) if province_id_str and province_id_str.isdigit() else 0
+                province_name = get_province_name(province_id) if province_id != 0 else "未知"
+                
+                # 获取分数信息
+                score_str = redis_accessor.get_field("score")
+                user_score = score_str if score_str else "未知"
+                
+                # 获取2024年最低投档线
+                min_threshold = province_score_line_dic.get(province_name, "未知") if province_name != "未知" else "未知"
+                
+                # 创建包含用户信息的低分提示
+                customized_prompt = f"""## 【用户信息】
+                - 省份：{province_name}
+                - 分数：{user_score}
+                - 2024年最低投档线：{min_threshold}
+                
+                {generate_low_score_prompt()}"""
+                
+                return {"messages":[AIMessage(content=customized_prompt)]}
 
         # hint message will disappear in the next round of conversation
         if(isinstance(last_message, SystemMessage)):
@@ -833,7 +861,8 @@ def create_gaokao_agent(
         agent_output = await agent.ainvoke(
             {
                 "user_input": windowed_messages
-            }
+            },
+            config
         )
         return {"messages":[
             AIMessage(
