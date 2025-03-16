@@ -18,9 +18,58 @@ from langchain_core.messages import HumanMessage
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
 from src.gaokaollm.utils.timer import time_this, time_block
+from src.gaokaollm.utils.tools import concat_history_and_content
 from langchain.callbacks import get_openai_callback
 
-async def test_node_performance(models_to_test=None, prompts_to_test=None, save_report=True):
+# 在文件开始处添加LLM调用名称的中文映射字典
+
+# LLM调用名称的中文映射
+LLM_NAME_MAPPING = {
+    # LLM调用函数
+    "llm_call_filter_generator": "关键词提取调用",
+    "llm_call_intercept_generator": "社交型对话检测调用",
+    "llm_call_rewrite_generator": "问题改写调用",
+    "llm_call_safety_classifier": "安全检查调用",
+    "llm_call_intention_recognition_classifier": "意图识别调用",
+    "llm_call_gaokao_question_classification_classifier": "高考问题分类调用",
+    "llm_call_close_question_classification_classifier": "封闭式问题分类调用",
+    "llm_call_close_question_detail_classification_classifier": "封闭式问题细分类调用",
+    "llm_call_open_question_classification_classifier": "开放式问题分类调用",
+    "llm_call_agent": "AI回答生成调用",
+    "llm_call_summary_generator": "摘要生成调用",
+    "llm_call_aggregation_generator": "信息聚合调用",
+    
+    # 模型创建函数
+    "create_safety_classifier": "安全检查模型初始化",
+    "create_intention_recognition_classifier": "意图识别模型初始化",
+    "create_detailed_intention_recognition_classifier": "详细意图识别模型初始化",
+    "create_detailed_intention_recognition_missing_score_classifier": "分数缺失检测模型初始化",
+    "create_detailed_intention_recognition_missing_province_classifier": "省份缺失检测模型初始化",
+    "create_detailed_intention_recognition_missing_electives_classifier": "选科缺失检测模型初始化",
+    "create_gaokao_question_classification_classifier": "高考问题分类模型初始化",
+    "create_ask_for_info_classifier": "信息请求识别模型初始化",
+    "create_close_question_classification_classifier": "封闭式问题分类模型初始化",
+    "create_open_question_classification_classifier": "开放式问题分类模型初始化",
+    "create_score_question_classification_classifier": "分数问题分类模型初始化",
+    "create_close_question_detail_classification_classifier": "封闭式问题细分类模型初始化",
+    "create_filter_generator": "关键词提取模型初始化",
+    "create_university_score_classifier": "大学分数线查询模型初始化",
+    "create_subject_requirement_classifier": "选科要求查询模型初始化",
+    "create_rewrite_generator": "问题改写模型初始化",
+    "create_intercept_generator": "社交型对话检测模型初始化",
+    "create_summary_generator": "摘要生成模型初始化",
+    "create_aggregation_generator": "信息聚合模型初始化"
+}
+
+# 模型名称中文映射
+MODEL_NAME_MAPPING = {
+    "qwen-local": "本地千问模型",
+    "qwen-api": "API千问模型",
+    "qwen-deepseek": "千问+DeepSeek混合模型"
+}
+
+
+async def test_node_performance(models_to_test=None, prompts_to_test=None, save_report=True, with_history=False):
     """
     测试不同模型在不同节点的性能表现
     
@@ -28,6 +77,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         models_to_test: 要测试的模型列表 ['qwen', 'api', 'deepseek', 'all']
         prompts_to_test: 要测试的提示数量，默认为全部
         save_report: 是否保存报告到文件
+        with_history: 是否使用累积对话历史进行测试
     """
     
     # 初始化数据
@@ -163,15 +213,26 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         # 记录测试总耗时
         total_test_start_time = time.time()
         total_processing_times = []
-        
-        # 测试每一个提示
+        history = []
+# 测试每一个提示
         for i, prompt in enumerate(test_prompts):
             print(f"处理提示 {i+1}/{len(test_prompts)}: {prompt[:50]}...")
-            message = HumanMessage(content=prompt)
-            _input = {
-                "messages": [message],
-                "private_info": test_uid
-            }
+            
+            # 根据是否使用历史构造输入
+            if with_history:
+                
+                # 使用历史记录调用agent
+                _input = {
+                    "messages": concat_history_and_content(history, prompt),
+                    "private_info": test_uid
+                }
+            else:
+                # 不使用历史记录，每次都是新对话
+                message = HumanMessage(content=prompt)
+                _input = {
+                    "messages": [message],
+                    "private_info": test_uid
+                }
             
             # 使用LangChain callback追踪token使用
             token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
@@ -188,6 +249,16 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                         "completion_tokens": cb.completion_tokens,
                         "total_tokens": cb.total_tokens
                     }
+                    
+                    # 如果使用历史，则添加当前对话到历史中
+                    if with_history:
+                        response_content = response["messages"][-1].content
+                        history.append({prompt: "0"})  # 用户消息
+                        history.append({response_content: "1"})  # AI消息
+                        
+                        # 限制历史长度，避免过长
+                        if len(history) > 40:  # 保留最近的4轮对话
+                            history = history[-40:]
             except Exception as e:
                 print(f"处理提示时出错: {e}")
                 
@@ -197,6 +268,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             
             print(f"  提示处理完成，耗时: {processing_time:.2f}秒")
             print(f"  Token使用: 输入={token_usage['prompt_tokens']}, 输出={token_usage['completion_tokens']}, 总计={token_usage['total_tokens']}")
+        
         
         total_test_time = time.time() - total_test_start_time
         
@@ -265,17 +337,10 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         
         # 增强输出报告部分
         print("\n===== 节点时间详细统计 =====")
-        print(f"节点总时间: {node_times['agent_node'] + node_times['其他节点']:.4f}秒")
-        print(f"agent_node总用时: {node_times['agent_node']:.4f}秒 ({node_times['agent_node'] / total_time * 100:.2f}%)")
-        print(f"其他节点总用时: {node_times['其他节点']:.4f}秒 ({node_times['其他节点'] / total_time * 100:.2f}%)")
-        print()
-        print(f"LLM调用总时间: {node_times['LLM调用']:.4f}秒 ({node_times['LLM调用'] / total_time * 100:.2f}%)")
-        print(f"LLM调用总次数: {node_counts['LLM调用']}次")
-        print(f"LLM调用平均时间: {llm_call_stats['平均调用时间']:.4f}秒/次")
-        print()
-        print(f"平均总时长: {avg_processing_time:.4f}秒")
-        print(f"agent_node平均时间: {node_times['agent_node'] / node_counts['agent_node'] if node_counts['agent_node'] else 0:.4f}秒")
+        print(f"请求平均处理时间: {avg_processing_time:.4f}秒")
+        print(f"AI回答节点平均时间: {node_times['agent_node'] / node_counts['agent_node'] if node_counts['agent_node'] else 0:.4f}秒")
         print(f"其他节点总平均时间: {node_times['其他节点'] :.4f}秒")
+        print(f"LLM调用平均时间: {llm_call_stats['平均调用时间']:.4f}秒/次")
         print("\n各节点平均用时与占比:")
         total_time = summary.get('total_time', 1)
         
@@ -298,6 +363,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         sorted_llm_calls = sorted(llm_calls, key=lambda x: x[1].get('total', 0), reverse=True)
 
         for name, data in sorted_llm_calls:
+            display_name = LLM_NAME_MAPPING.get(name, name)
             calls = data.get('calls', 0)
             total = data.get('total', 0)
             avg = total / calls if calls else 0
@@ -306,13 +372,17 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             
         if save_report:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            filename = f"node_speed_test_{config['name']}_{timestamp}.txt"
+            history_tag = "_with_history" if with_history else ""
+            # 使用中文模型名称
+            model_name_zh = MODEL_NAME_MAPPING.get(config['name'], config['name'])
+            filename = f"node_speed_test_{model_name_zh}{history_tag}_{timestamp}.txt"
             
             with open(filename, "w", encoding="utf-8") as f:
                 # 1. 主要性能指标
                 f.write(f"指标\t值\n")
+                f.write(f"测试模型\t{model_name_zh}\n")
+                f.write(f"使用历史对话\t{'是' if with_history else '否'}\n")
                 f.write(f"请求平均处理时间\t{avg_processing_time:.2f}秒\n")
-                
                 # 计算AI回答节点平均时间
                 ai_response_time = 0
                 ai_response_calls = 0
@@ -331,22 +401,28 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 # 收集所有节点数据
                 node_stats = {}
                 for name, data in sorted_stats:
-                    if name.endswith("_node") or name == "university_score_subject_requirement_criteria_func":
+                    if name.endswith("_node") :
                         node_name = name
-                        if node_name == "designed_retriever_node":
-                            node_name = "设计检索节点"
+                        if node_name == "security_check_node":
+                            node_name = "安全检查节点"  
                         elif node_name == "state_trace_node":
                             node_name = "状态追踪节点"
+                        elif node_name == "rewrite_node":
+                            node_name = "重写节点"
+                        elif node_name == "check_rewrite_consistency_node":
+                            node_name = "重写检查节点"
                         elif node_name == "intention_recognition_node":
                             node_name = "意图识别节点"
-                        elif node_name == "security_check_node":
-                            node_name = "安全检查节点"
+                        elif node_name == "designed_retriever_node":
+                            node_name = "志愿检索节点"
                         elif node_name == "subject_requirement_retriever_node":
-                            node_name = "科目需求检索节点"
-                        elif node_name == "university_score_subject_requirement_criteria_func":
-                            node_name = "大学分数科目需求标准函数"
+                            node_name = "选科要求检索节点"
                         elif node_name == "university_score_retriever_node":
-                            node_name = "大学分数检索节点"
+                            node_name = "分数线检索节点"
+                        elif node_name == "combined_retriever_node":
+                            node_name = "分数线与选科要求检索节点"
+                        elif node_name == "agent_node":
+                            node_name = "AI回答节点"
                         
                         node_stats[node_name] = data.get('avg', 0)
                 
@@ -363,12 +439,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 
                 # 收集和处理LLM调用统计
                 for name, data in sorted_llm_calls:
-                    # 格式化名称
-                    display_name = name
-                    if name.startswith("llm_call_"):
-                        display_name = "LLM" + name[8:].replace("_", " ")
-                    elif name.startswith("create_"):
-                        display_name = "LLM" + name[6:].replace("_", " ")
+                    display_name = LLM_NAME_MAPPING.get(name, name)
                         
                     calls = data.get('calls', 0)
                     avg_calls = calls / test_count  # 平均每个提示调用次数
@@ -393,11 +464,13 @@ if __name__ == "__main__":
                         default=['qwen'], help='要测试的模型类型')
     parser.add_argument('--prompts', type=int, help='要测试的提示数量')
     parser.add_argument('--no-save', action='store_true', help='不保存报告')
-    
+    parser.add_argument('--with-history', action='store_true', help='使用累积的对话历史进行测试')
+
     args = parser.parse_args()
     
     asyncio.run(test_node_performance(
         models_to_test=args.models,
         prompts_to_test=args.prompts,
-        save_report=not args.no_save
+        save_report=not args.no_save,
+        with_history=args.with_history
     ))
