@@ -727,7 +727,26 @@ def create_gaokao_agent(
         major = redis_accessor.get_field("major")
         
         query_text_list = []
-        query_text_list.append(redis_accessor.get_field("preferences"))
+        preferences = redis_accessor.get_field("preferences")
+        if preferences and preferences != "无":
+            # 解析preferences字符串，格式为"文本,权重"，多组之间用空格分隔
+            preference_items = preferences.split()  # 用空格分隔多组
+            for item in preference_items:
+                if "," in item:  # 检查是否包含逗号分隔的权重
+                    parts = item.split(",")
+                    if len(parts) == 2:
+                        query_text, weight_str = parts
+                        try:
+                            weight = float(weight_str)
+                            query_text_list.append((query_text, weight))
+                        except ValueError:
+                            # 权重解析失败时使用默认权重
+                            print(f"解析权重失败: {item}，使用默认权重1.0")
+                            query_text_list.append((query_text, 1.0))
+                else:
+                    # 没有指定权重时使用默认权重
+                    print(f"偏好没有指定权重: {item}，使用默认权重1.0")
+                    query_text_list.append((item, 1.0))
         if major:
             query_text_list.append((major, 2.0))
         
