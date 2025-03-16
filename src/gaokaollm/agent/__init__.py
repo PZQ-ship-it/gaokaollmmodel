@@ -447,10 +447,10 @@ def create_gaokao_agent(
                 # aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input,"user_input": user_input})
                 match = re.search(r'改写结果：\s*(.*?)\s*步骤5:', rewrite_user_input)
                 rewrite_res = match.group(1).strip() if match else rewrite_user_input
-                print("aggregation_res",rewrite_res)
+                print("rewrite_res",rewrite_res)
             
             last_message.content = rewrite_res
-            return {"messages": [last_message], "user_input": aggregation_res}
+            return {"messages": [last_message], "user_input": rewrite_res}
         else:
             return {"messages": [], "user_input": state["messages"][-1].content}
     
