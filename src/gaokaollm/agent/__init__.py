@@ -393,16 +393,6 @@ def create_gaokao_agent(
         # 一次性更新所有字段
         redis_accessor.update_multiple_fields(fields_to_update)
         
-        # 6. 检查实体是否存在
-        school_exists = entity_manager.school_exists(school) if school else False
-        major_exists = entity_manager.major_exists(major) if major else False
-        
-        # 保存实体存在性检查结果到消息中
-        last_message.additional_kwargs["entity_exists"] = {
-            "school_exists": school_exists,
-            "major_exists": major_exists
-        }
-        
         # 7. 检查所有必要字段
         required_keys = ["score", "province_id", "elective_subjects"]
         redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
@@ -645,7 +635,20 @@ def create_gaokao_agent(
         if modified:
             print(f"Rewrite结果已修改: {modified_input}")
             last_message.content = modified_input
-            
+        
+        # 从redis accessor中获取必要字段
+        school = redis_accessor.get_field("school")
+        major = redis_accessor.get_field("major")
+        # 6. 检查实体是否存在
+        school_exists = entity_manager.school_exists(school) if school else False
+        major_exists = entity_manager.major_exists(major) if major else False
+        
+        # 保存实体存在性检查结果到消息中
+        last_message.additional_kwargs["entity_exists"] = {
+            "school_exists": school_exists,
+            "major_exists": major_exists
+        }
+ 
         return {"messages": [last_message], "user_input": modified_input}
     
     @time_this("intention_recognition_node")
