@@ -299,8 +299,7 @@ def create_gaokao_agent(
             else:
                 fields_to_update["province_id"] = fields["province_id"]
         else:
-            # 如果没有提取到省份信息，添加提示信息
-            info_msgs += ";省份信息提取失败"
+            pass
         
         # 6. 校验并更新分数信息
         if fields["score"]:
@@ -320,10 +319,9 @@ def create_gaokao_agent(
                         info_msgs += ";分数过低"
             except Exception as e:
                 print(f"分数校验错误: {e}")
-                info_msgs += ";分数信息提取失败"
         else:
             # 如果没有提取到分数信息，添加提示信息
-            info_msgs += ";分数信息提取失败"
+            pass
         
         # 7. 校验并更新选科信息
         if fields["subjects"]:
@@ -339,8 +337,7 @@ def create_gaokao_agent(
             else:
                 fields_to_update["elective_subjects"] = ",".join(subjects_list)
         else:
-            # 如果没有提取到选科信息，添加提示信息
-            info_msgs += ";选考信息提取失败"
+            pass
         
         # 8. 保存其他查询信息（偏好）
         if fields["query_text"]:
