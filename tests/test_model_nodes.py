@@ -56,33 +56,19 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     "浙江大学计算机专业的选科要求是什么？",
     "上海市浙江大学计算机专业的最低分是多少？",
     "我想报考清华大学",
-    
     "我考了595分，录取省份是上海，是否可以填报复旦大学",
     "请给出志愿填报建议",
     "我考了595分",
     "录取省份是上海",
     "选科有物理和化学",
-   
     "我的成绩是600分，高考省份是浙江，选科有物理和化学，请给出志愿填报建议",
     "上海市清华大学的临床医学类的最高位次是多少？",
-    
-    
     "我得了500分，高考省份是浙江，选科有技术、地理，梦想学校是浙江大学，能帮我看看怎么填报吗",
-    
-    
     "我得了500分，我录取省份是上海，选了历史、政治、地理，能帮我看看怎么填报吗",
     "长城大学计算机专业2010年录取分数线是多少",
-    
-   
     "我的高考分数是650分，录取省份是河北，选了物理、化学、生物，请提供志愿建议",
-    
-   
     "我考了550分，高考省份是浙江，选科有技术、地理，对师范类专业感兴趣，能帮我看看怎么填报吗",
-    
-   
     "我的分数是600分，录取省份是上海，能给一些志愿填报的建议吗",
-    
-  
     "我得了400分，录取省份是河北，选科是政治和地理，请给予志愿填报建议",
     "我考了595分，我来自浙江省，我选了理化生，请给予志愿填报建议",
     "我想报考清华大学，666分够么",
@@ -90,7 +76,6 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     "我考了558分，录取省份是江苏，能报考浙江大学的计算机专业吗?",
     "请问985高校的最低录取分数是多少?",
     "我选了物理、化学，能报考哪些理工类专业?",
-    
     "我想报计算机专业，请给予志愿填报建议",
     "我考了180分，来自浙江省，选科理化生，想报计算机专业",
     "北京大学的最低分和平均分分别是多少？",
@@ -318,63 +303,89 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             avg = total / calls if calls else 0
             percent = (total / node_times["LLM调用"] * 100) if node_times["LLM调用"] > 0 else 0
             print(f"  {name}: 调用 {calls}次, 总计 {total:.4f}秒, 平均 {avg:.4f}秒/次, 占LLM总时间 {percent:.2f}%") 
-        # 保存报告到文件
-         # 保存报告到文件
+            
         if save_report:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             filename = f"node_speed_test_{config['name']}_{timestamp}.txt"
             
             with open(filename, "w", encoding="utf-8") as f:
-                f.write(f"===== 高考LLM模型节点性能测试 - {config['name']} =====\n")
-                f.write(f"测试时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                f.write(f"测试提示数: {len(test_prompts)}\n")
-                f.write(f"总测试时间: {total_test_time:.2f}秒\n")
-                f.write(f"请求平均处理时间: {avg_processing_time:.2f}秒\n\n")
+                # 1. 主要性能指标
+                f.write(f"指标\t值\n")
+                f.write(f"请求平均处理时间\t{avg_processing_time:.2f}秒\n")
                 
-                f.write("===== 节点时间详细统计 =====\n")
-                f.write(f"节点总时间: {node_times['agent_node'] + node_times['其他节点']:.4f}秒\n")
-                f.write(f"agent_node总用时: {node_times['agent_node']:.4f}秒 ({node_times['agent_node'] / total_time * 100:.2f}%)\n")
-                f.write(f"其他节点总用时: {node_times['其他节点']:.4f}秒 ({node_times['其他节点'] / total_time * 100:.2f}%)\n\n")
+                # 计算AI回答节点平均时间
+                ai_response_time = 0
+                ai_response_calls = 0
+                for name, data in sorted_stats:
+                    if name == "agent_node":
+                        ai_response_time = data.get('avg', 0)
+                        ai_response_calls = data.get('calls', 0)
+                        break
                 
-                f.write(f"LLM调用总时间: {node_times['LLM调用']:.4f}秒 ({node_times['LLM调用'] / total_time * 100:.2f}%)\n")
-                f.write(f"LLM调用总次数: {node_counts['LLM调用']}次\n")
-                f.write(f"LLM调用平均时间: {llm_call_stats['平均调用时间']:.4f}秒/次\n\n")
+                f.write(f"AI回答节点平均时间\t{ai_response_time:.4f}秒\n")
+                f.write(f"LLM调用平均时间\t{llm_call_stats['平均调用时间']:.4f}秒/次\n")
                 
-                f.write(f"平均总时长: {avg_processing_time:.4f}秒\n")
-                f.write(f"agent_node平均时间: {node_times['agent_node'] / node_counts['agent_node'] if node_counts['agent_node'] else 0:.4f}秒\n\n")
+                # 2. 节点用时统计
+                f.write(f"\n节点用时\t平均时间 (秒)\n")
                 
-                # 收集所有"其他节点"的信息
-                other_nodes = []
-                other_nodes_total_time = 0
-                other_nodes_total_calls = 0
+                # 收集所有节点数据
+                node_stats = {}
+                for name, data in sorted_stats:
+                    if name.endswith("_node") or name == "university_score_subject_requirement_criteria_func":
+                        node_name = name
+                        if node_name == "designed_retriever_node":
+                            node_name = "设计检索节点"
+                        elif node_name == "state_trace_node":
+                            node_name = "状态追踪节点"
+                        elif node_name == "intention_recognition_node":
+                            node_name = "意图识别节点"
+                        elif node_name == "security_check_node":
+                            node_name = "安全检查节点"
+                        elif node_name == "subject_requirement_retriever_node":
+                            node_name = "科目需求检索节点"
+                        elif node_name == "university_score_subject_requirement_criteria_func":
+                            node_name = "大学分数科目需求标准函数"
+                        elif node_name == "university_score_retriever_node":
+                            node_name = "大学分数检索节点"
+                        
+                        node_stats[node_name] = data.get('avg', 0)
                 
-                f.write("各其他节点平均用时:\n")
-                for name, avg, percent, calls, total in node_avg_times:
-                    if name.endswith("node") and name != "agent_node" or name == "university_score_subject_requirement_criteria_func":
-                        other_nodes.append((name, avg, calls, total))
-                        other_nodes_total_time += total
-                        other_nodes_total_calls += calls
-                        f.write(f"  {name} - 平均: {avg:.4f}秒, 调用次数: {calls}, 总时间: {total:.4f}秒\n")
+                # 按时间降序排列
+                sorted_nodes = sorted(node_stats.items(), key=lambda x: x[1], reverse=True)
+                for node_name, avg_time in sorted_nodes:
+                    f.write(f"{node_name}\t{avg_time:.4f}\n")
                 
-                # 计算其他节点的总平均值
-                # other_nodes_avg = other_nodes_total_time / other_nodes_total_calls if other_nodes_total_calls else 0
-                # f.write(f"\n其他节点总平均: {other_nodes_avg:.4f}秒 (总时间: {other_nodes_total_time:.4f}秒, 总调用次数: {other_nodes_total_calls}次)\n\n")
+                # 3. LLM调用详细统计
+                f.write(f"\nLLM调用详细统计\t平均调用次数\t平均时间 (秒/次)\t占LLM总时间 (%)\n")
                 
+                llm_stats = {}
+                test_count = len(test_prompts)
                 
-                f.write("===== LLM调用详细统计 =====\n")
+                # 收集和处理LLM调用统计
                 for name, data in sorted_llm_calls:
+                    # 格式化名称
+                    display_name = name
+                    if name.startswith("llm_call_"):
+                        display_name = "LLM" + name[8:].replace("_", " ")
+                    elif name.startswith("create_"):
+                        display_name = "LLM" + name[6:].replace("_", " ")
+                        
                     calls = data.get('calls', 0)
+                    avg_calls = calls / test_count  # 平均每个提示调用次数
                     total = data.get('total', 0)
-                    avg = total / calls if calls else 0
+                    avg_time = data.get('avg', 0)
                     percent = (total / node_times["LLM调用"] * 100) if node_times["LLM调用"] > 0 else 0
-                    f.write(f"  {name}: 调用 {calls}次, 总计 {total:.4f}秒, 平均 {avg:.4f}秒/次, 占LLM总时间 {percent:.2f}%\n")
+                    
+                    llm_stats[display_name] = (avg_calls, avg_time, percent)
                 
-                # 各节点时间统计
-                f.write("\n===== 各节点平均用时与占比 =====\n")
-                for name, avg, percent, calls, total in node_avg_times:
-                    f.write(f"  {name} - 平均: {avg:.4f}秒, 占比: {percent:.2f}%, 调用次数: {calls}, 总时间: {total:.4f}秒\n")
+                # 按占总时间百分比降序排序
+                sorted_llm_stats = sorted(llm_stats.items(), key=lambda x: x[1][2], reverse=True)
+                
+                for name, (avg_calls, avg_time, percent) in sorted_llm_stats:
+                    f.write(f"{name}\t{avg_calls:.2f}\t{avg_time:.4f}\t{percent:.2f}\n")
                 
             print(f"报告已保存至: {filename}")
+        # ...existing code...
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='测试高考LLM模型节点性能')

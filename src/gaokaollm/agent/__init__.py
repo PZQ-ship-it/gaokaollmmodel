@@ -32,6 +32,9 @@ from langchain_core.runnables import RunnableConfig
 from langchain_text_splitters import TextSplitter
 from typing_extensions import Optional
 import pandas as pd
+from functools import wraps
+import langchain
+import ast
 
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER,REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
@@ -41,11 +44,11 @@ from src.gaokaollm.agent.chains.instruction_chain import create_agent
 from src.gaokaollm.agent.chains.sql_chain import create_sql_generator
 from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator,create_summary_generator
-from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, generate_safety_prompt, generate_sql_prompt, generate_designed_retriever_prompt, generate_get_message_prompt, generate_designed_agent_prompt, generate_not_support_prompt, generate_wrong_message_prompt, generate_high_or_low_score_agent_prompt, generate_low_score_prompt, generate_subject_requirement_prompt, generate_university_score_prompt
+from src.gaokaollm.agent.prompt_generators import generate_safety_prompt,generate_get_message_prompt, generate_designed_agent_prompt, generate_not_support_prompt, generate_wrong_message_prompt, generate_high_or_low_score_agent_prompt, generate_low_score_prompt, generate_subject_requirement_prompt, generate_university_score_prompt,generate_combined_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
-from src.gaokaollm.utils.tools import get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs,check_score_low,province_score_line_dic,extract_all_fields_from_filter
+from src.gaokaollm.utils.tools import get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,check_score_low,province_score_line_dic,extract_all_fields_from_filter
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
@@ -53,10 +56,7 @@ from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_
 from src.gaokaollm.agent.rag.mixrag.database_redis import RedisAccessor
 from src.gaokaollm.agent.rag.mixrag.entity import EntityManager  # 新增导入
 from src.gaokaollm.utils.timer import time_this, time_block, global_timer
-from functools import wraps
 
-import langchain
-import ast
 langchain.verbose = False
 langchain.debug = False
 langchain.llm_cache = False
@@ -244,11 +244,6 @@ def create_gaokao_agent(
                 last_message.additional_kwargs["safety"] = "存在隐藏风险"
                 return {"messages": [last_message], "user_input":user_input}
         return {"messages": [], "user_input":user_input}
-
-    # 在文件开头添加导入
-    from src.gaokaollm.utils.tools import extract_all_fields_from_filter
-    
-    # 修改 state_trace_node 函数
     
     @time_this("state_trace_node")
     async def state_trace_node(state: agentState):
@@ -673,10 +668,24 @@ def create_gaokao_agent(
                         else:
                             last_message.additional_kwargs["retriever"] = "需要分数线检索"
                     elif close_question_classification_classifier_res == "3":
+                        contains_average = bool(re.search("平均", user_input))
+                        contains_highest = bool(re.search("最高", user_input))
+                        combined_field = contains_average or contains_highest
+                        if combined_field:
+                            info = ""
+                            if contains_average:
+                                info += "平均分或平均位次"
+                            if contains_highest:
+                                info += "最高分或最高位次"
+                            last_message.additional_kwargs["not_support_function"] = f"不支持的功能：{info}"
+                            last_message.additional_kwargs["retriever"] = "需要选课与分数线检索"
+                        last_message.additional_kwargs["retriever"] = "需要选课与分数线检索"
+                        print("需要选课与分数线检索")
+                    elif close_question_classification_classifier_res == "4":
                         last_message.additional_kwargs["retriever"] = "不需要检索"
                         print("不需要检索")
                     else:
-                        pass
+                        pass         
                 else:
                     with time_block("llm_call_gaokao_question_classification_classifier"):
                         open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
@@ -827,7 +836,12 @@ def create_gaokao_agent(
                 SystemMessage(content="\n".join(volunteer_list))
             ]
         }
-
+    
+    # 2. 添加一个新的复合检索节点
+    @time_this("combined_retriever_node") 
+    async def combined_retriever_node(state: agentState):
+        print('combined retriever for both score and subject requirements')
+        return await university_score_subject_requirement_criteria_func(state, "combined")
  
     # 查询大学分数线信息
     @time_this("university_score_retriever_node")
@@ -908,7 +922,7 @@ def create_gaokao_agent(
                 )
                 header = f"为您查询到{university}，{year}年，{major or ''}专业的分数线信息："
             elif type == 'subject_requirement':
-                score_results = db_manager.search_subject_requirement(
+                subject_results = db_manager.search_subject_requirement(
                     year=year_str,  # 使用字符串类型的年份
                     university=university,
                     major=major,
@@ -917,13 +931,45 @@ def create_gaokao_agent(
                     top_k=10
                 )
                 header = f"为您查询到{university}，{year}年，{major or ''}专业的选科要求信息："
-        
+            elif type == 'combined':
+                # 同时查询分数线和选科要求
+                score_results = db_manager.search_university_scores(
+                    year=year_str, 
+                    university=university, 
+                    major=major,
+                    province=province, 
+                    other_info=None, 
+                    top_k=10
+                )
+                
+                subject_results = db_manager.search_subject_requirement(
+                    year=year_str, 
+                    university=university, 
+                    major=major,
+                    province=province, 
+                    other_info=None, 
+                    top_k=10
+                )
+                
+                # 组合结果
+                header = f"为您查询到{university}，{year}年，{major or ''}专业的信息："
+                 
             content_lines = [header]
+            # 先添加分数线信息
+            content_lines.append("## 分数线信息：")
             if score_results:
                 for result in score_results:
                     content_lines.append(str(result))
             else:
-                content_lines.append("未找到相关信息。")
+                content_lines.append("未找到分数线信息。")
+                
+            # 再添加选科要求信息
+            content_lines.append("## 选科要求信息：")
+            if subject_results:
+                for result in subject_results:
+                    content_lines.append(str(result))
+            else:
+                content_lines.append("未找到选科要求信息。")
             
             content = "\n".join(content_lines)
             db_manager.close()
@@ -984,6 +1030,16 @@ def create_gaokao_agent(
             print("----分数线查询----\n")
             hint_message = SystemMessage(
                 content=generate_university_score_prompt()
+            )
+            messages.append(hint_message)
+
+        if (len(messages) > 1 and
+            isinstance(messages[-1], SystemMessage) and
+            messages[-2].additional_kwargs.get("retriever") == "需要选课与分数线检索" and 
+            not messages[-2].additional_kwargs.get("not_support_function")):
+            print("----选课与分数线查询----\n")
+            hint_message = SystemMessage(
+                content=generate_combined_prompt()+generate_university_score_prompt()+generate_subject_requirement_prompt()+"\n用户输入为:"+messages[-2].content
             )
             messages.append(hint_message)
 
@@ -1095,7 +1151,8 @@ def create_gaokao_agent(
                 )
             elif len(messages) >= 4 and isinstance(messages[-1], SystemMessage) and isinstance(messages[-2], SystemMessage) and (
                 messages[-3].additional_kwargs.get("retriever") == "需要选科要求检索" or
-                messages[-3].additional_kwargs.get("retriever") == "需要分数线检索"
+                messages[-3].additional_kwargs.get("retriever") == "需要分数线检索" or
+                messages[-3].additional_kwargs.get("retriever") == "需要选课与分数线检索"
             ):
                 # 选科要求或分数线查询情形：保留系统消息、提示消息和最后一次用户输入
                 print("选科要求或分数线查询情形：保留系统消息、提示消息和最后一次用户输入")
@@ -1154,10 +1211,10 @@ def create_gaokao_agent(
             return ["designed_retriever_node"]
         elif retriever_type == "需要分数线检索":
             return ["university_score_retriever_node"]
-        # elif retriever_type == "不支持的功能":
-        #     return ["agent_node"]
         elif retriever_type == "需要选科要求检索":
             return ["subject_requirement_retriever_node"]
+        elif retriever_type == "需要选课与分数线检索":
+            return ["combined_retriever_node"]
         else:
             # 如果没有匹配的类型，返回默认节点
             return "agent_node"
@@ -1170,6 +1227,7 @@ def create_gaokao_agent(
     workflow.add_node(check_rewrite_consistency_node)  # 添加一致性检查节点
     workflow.add_node(intention_recognition_node)
     workflow.add_node(designed_retriever_node)
+    workflow.add_node(combined_retriever_node)  # 添加新节点
     workflow.add_node(university_score_retriever_node)
     workflow.add_node(subject_requirement_retriever_node)
     workflow.add_node(agent_node)
@@ -1184,6 +1242,7 @@ def create_gaokao_agent(
     workflow.add_edge("designed_retriever_node", "agent_node")
     workflow.add_edge("university_score_retriever_node", "agent_node")
     workflow.add_edge("subject_requirement_retriever_node", "agent_node")
+    workflow.add_edge("combined_retriever_node", "agent_node")  # 添加新边
     workflow.add_edge("agent_node", END)
     
     return workflow.compile(checkpointer=checkpointer)
