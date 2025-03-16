@@ -401,41 +401,6 @@ def create_gaokao_agent(
             print('HHHHHHHHH')
             print(user_input)
             print(history) 
-            # intercept_generator_res = await intercept_generator.ainvoke({"user_input": user_input})
-            # print("intercept_generator_res:",intercept_generator_res)
-            # if intercept_generator_res =="是":
-            #     last_message.additional_kwargs["hello"] = "社交型对话"
-            #     return {"messages": [last_message]}
-            # if len(state["messages"]) > 6:
-            #     output_history = get_all_agent_outputs(state["messages"][-6:])
-            # else:
-            #     output_history = get_all_agent_outputs(state["messages"])
-            # print("output_history:",output_history)
-            # summary_generator_res = await summary_generator.ainvoke({"history": output_history})
-            # print("summary_generator_res:",summary_generator_res)
-            # if summary_generator_res:
-            #     # Process and format the summary into the required structure
-            #     summary_lines = summary_generator_res.strip().split("\n")
-            #     formatted_summary = []
-        
-            #     for line in summary_lines:
-            #         formatted_summary.append(line)                
-            #     # Get user history and split into entries
-            #     user_history = get_all_user_inputs(state["messages"]).split("\n\n")
-                
-            #     # Create the combined history with labels
-            #     combined_history = []
-            #     max_entries = max(len(formatted_summary), len(user_history))
-                
-            #     for i in range(max_entries):
-            #         if i < len(user_history):
-            #             combined_history.append(f"[user_history] {user_history[i]}")
-            #         if i < len(formatted_summary):
-            #             combined_history.append(f"[agent_history] {formatted_summary[i]}")
-                
-            #     # Join the combined history
-            #     formatted_summary = "\n".join(combined_history)
-            #     print("formatted_summary:",formatted_summary)
 
             with time_block("llm_call_rewrite_generator"):
                 rewrite_user_input = await rewrite_generator.ainvoke({"history":history, "user_input": user_input})
@@ -664,7 +629,6 @@ def create_gaokao_agent(
                             close_question_detail_classification_classifier_res = await close_question_detail_classification_classifier.ainvoke({"user_input": user_input})                 
                         print("close_question_detail_classification_classifier_res:", close_question_detail_classification_classifier_res)
                         if close_question_detail_classification_classifier_res == "1":
-                            # 不重复handle_missing_keys的逻辑，直接使用last_message中的info字段
                             if last_message.additional_kwargs.get("info"):
                                 # info字段已由state_trace_node设置
                                 pass
@@ -718,168 +682,165 @@ def create_gaokao_agent(
                         open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
                     print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
                     if open_question_classification_classifier_res == "1":
-                        # 使用state_trace_node已设置的info字段，不重复执行handle_missing_keys
-                        if not last_message.additional_kwargs.get("info"):
-                            # 如果没有info字段，则还是需要检查
-                            await handle_missing_keys(state, last_message, user_input)
+                        pass
                     elif open_question_classification_classifier_res == "2":
                         last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
         return {"messages": []}
      
-    async def check_province_field(user_input: str, 
-                                   update_field: Callable[[str, str], None],
-                                   province_classifier, filter_generator) -> str:
-        """
-        检查、提取省份字段，并通过回调更新（不直接访问数据库）
-        """
-        info_msgs = ""
-        with time_block("llm_call_province_classifier"):
-            cls_res = await province_classifier.ainvoke({"user_input": user_input})
-        if "是" in cls_res:
-            with time_block("llm_call_filter_generator"):
-                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            try:
-                _, province, _, _ = extract_province_score_and_query_text(filter_result)
-            except Exception:
-                province = ""
-            update_field("province_id", province)
-            if not province:
-                info_msgs += ";省份信息提取失败"
-        return info_msgs
+    # async def check_province_field(user_input: str, 
+    #                                update_field: Callable[[str, str], None],
+    #                                province_classifier, filter_generator) -> str:
+    #     """
+    #     检查、提取省份字段，并通过回调更新（不直接访问数据库）
+    #     """
+    #     info_msgs = ""
+    #     with time_block("llm_call_province_classifier"):
+    #         cls_res = await province_classifier.ainvoke({"user_input": user_input})
+    #     if "是" in cls_res:
+    #         with time_block("llm_call_filter_generator"):
+    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
+    #         try:
+    #             _, province, _, _ = extract_province_score_and_query_text(filter_result)
+    #         except Exception:
+    #             province = ""
+    #         update_field("province_id", province)
+    #         if not province:
+    #             info_msgs += ";省份信息提取失败"
+    #     return info_msgs
     
-    async def check_score_field(user_input: str, 
-                                get_field: Callable[[str], str],
-                                update_field: Callable[[str, str], None],
-                                score_classifier, filter_generator) -> str:
-        """
-        检查、提取分数字段，并通过回调更新（不直接访问数据库）
-        """
-        info_msgs = ""
-        with time_block("llm_call_score_classifier"):
-            cls_res = await score_classifier.ainvoke({"user_input": user_input})
-        print("存在待提取的分数字段:", cls_res)
-        if "是" in cls_res:
-            print("call filter_generator for score")
-            with time_block("llm_call_filter_generator"):
-                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            print("filter_result:", filter_result)
-            try:
-                score, _, _, _ = extract_province_score_and_query_text(filter_result)
-            except Exception:
-                score = ""
-            try:
-                score_int = int(score)
-            except Exception:
-                score_int = None
-            province_str = get_field("province_id") or "0"
-            try:
-                province_int = int(province_str)
-            except Exception:
-                province_int = 0
-            if score_int is None or not check_score_valid(score_int, province_int):
-                info_msgs += ";分数信息非法"
-            else:
-                update_field("score", score)
-                if check_score_low(score_int, province_int):
-                    info_msgs += ";分数过低"
-                    print("分数过低")
-                print("score:", score)
-        return info_msgs
+    # async def check_score_field(user_input: str, 
+    #                             get_field: Callable[[str], str],
+    #                             update_field: Callable[[str, str], None],
+    #                             score_classifier, filter_generator) -> str:
+    #     """
+    #     检查、提取分数字段，并通过回调更新（不直接访问数据库）
+    #     """
+    #     info_msgs = ""
+    #     with time_block("llm_call_score_classifier"):
+    #         cls_res = await score_classifier.ainvoke({"user_input": user_input})
+    #     print("存在待提取的分数字段:", cls_res)
+    #     if "是" in cls_res:
+    #         print("call filter_generator for score")
+    #         with time_block("llm_call_filter_generator"):
+    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
+    #         print("filter_result:", filter_result)
+    #         try:
+    #             score, _, _, _ = extract_province_score_and_query_text(filter_result)
+    #         except Exception:
+    #             score = ""
+    #         try:
+    #             score_int = int(score)
+    #         except Exception:
+    #             score_int = None
+    #         province_str = get_field("province_id") or "0"
+    #         try:
+    #             province_int = int(province_str)
+    #         except Exception:
+    #             province_int = 0
+    #         if score_int is None or not check_score_valid(score_int, province_int):
+    #             info_msgs += ";分数信息非法"
+    #         else:
+    #             update_field("score", score)
+    #             if check_score_low(score_int, province_int):
+    #                 info_msgs += ";分数过低"
+    #                 print("分数过低")
+    #             print("score:", score)
+    #     return info_msgs
     
-    async def check_electives_field(user_input: str,
-                                    get_field: Callable[[str], str],
-                                    update_field: Callable[[str, str], None],
-                                    electives_classifier, filter_generator) -> str:
-        """
-        检查、提取选考信息字段，并通过回调更新（不直接访问数据库）
-        """
-        info_msgs = ""
-        with time_block("llm_call_electives_classifier"):
-            cls_res = await electives_classifier.ainvoke({"user_input": user_input})
-        if "是" in cls_res:
-            with time_block("llm_call_filter_generator"):
-                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            try:
-                _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
-            except Exception:
-                subjects = ""
-            if isinstance(subjects, str):
-                subjects_list = [s.strip() for s in subjects.split(",") if s.strip()]
-            else:
-                subjects_list = subjects
-            province_str = get_field("province_id") or "0"
-            try:
-                province_int = int(province_str)
-            except Exception:
-                province_int = 0
-            if not check_elective_subjects_valid(subjects_list, province_int):
-                info_msgs += ";选考信息非法"
-            elif subjects_list:
-                update_field("elective_subjects", subjects)
-                print("subjects:", subjects)
-        return info_msgs
+    # async def check_electives_field(user_input: str,
+    #                                 get_field: Callable[[str], str],
+    #                                 update_field: Callable[[str, str], None],
+    #                                 electives_classifier, filter_generator) -> str:
+    #     """
+    #     检查、提取选考信息字段，并通过回调更新（不直接访问数据库）
+    #     """
+    #     info_msgs = ""
+    #     with time_block("llm_call_electives_classifier"):
+    #         cls_res = await electives_classifier.ainvoke({"user_input": user_input})
+    #     if "是" in cls_res:
+    #         with time_block("llm_call_filter_generator"):
+    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
+    #         try:
+    #             _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
+    #         except Exception:
+    #             subjects = ""
+    #         if isinstance(subjects, str):
+    #             subjects_list = [s.strip() for s in subjects.split(",") if s.strip()]
+    #         else:
+    #             subjects_list = subjects
+    #         province_str = get_field("province_id") or "0"
+    #         try:
+    #             province_int = int(province_str)
+    #         except Exception:
+    #             province_int = 0
+    #         if not check_elective_subjects_valid(subjects_list, province_int):
+    #             info_msgs += ";选考信息非法"
+    #         elif subjects_list:
+    #             update_field("elective_subjects", subjects)
+    #             print("subjects:", subjects)
+    #     return info_msgs
     
     
-    async def handle_missing_keys(state: agentState, last_message, user_input):
-        private_info = state["private_info"]
-        required_keys = ["score", "province_id", "elective_subjects"]
+    # async def handle_missing_keys(state: agentState, last_message, user_input):
+    #     private_info = state["private_info"]
+    #     required_keys = ["score", "province_id", "elective_subjects"]
         
-        # 使用 RedisAccessor 全面管理数据库访问
-        redis_accessor = RedisAccessor(private_info)
-        # 从 RedisAccessor 获取当前各字段的值
-        redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
-        print("redis_info:", redis_info)
+    #     # 使用 RedisAccessor 全面管理数据库访问
+    #     redis_accessor = RedisAccessor(private_info)
+    #     # 从 RedisAccessor 获取当前各字段的值
+    #     redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
+    #     print("redis_info:", redis_info)
         
-        missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        print("missing_keys:", missing_keys)
-        info_msgs = ""
+    #     missing_keys = [key for key in required_keys if not redis_info.get(key)]
+    #     print("missing_keys:", missing_keys)
+    #     info_msgs = ""
         
-        # 调用封装函数，传入 redis_accessor 的回调方法
-        info_msgs += await check_province_field(
-                        user_input,
-                        redis_accessor.update_field,
-                        detailed_intention_recognition_missing_province_classifier,
-                        filter_generator
-                    )
-        info_msgs += await check_score_field(
-                        user_input,
-                        redis_accessor.get_field,
-                        redis_accessor.update_field,
-                        detailed_intention_recognition_missing_score_classifier,
-                        filter_generator
-                    )
-        info_msgs += await check_electives_field(
-                        user_input,
-                        redis_accessor.get_field,
-                        redis_accessor.update_field,
-                        detailed_intention_recognition_missing_electives_classifier,
-                        filter_generator
-                    )
+    #     # 调用封装函数，传入 redis_accessor 的回调方法
+    #     info_msgs += await check_province_field(
+    #                     user_input,
+    #                     redis_accessor.update_field,
+    #                     detailed_intention_recognition_missing_province_classifier,
+    #                     filter_generator
+    #                 )
+    #     info_msgs += await check_score_field(
+    #                     user_input,
+    #                     redis_accessor.get_field,
+    #                     redis_accessor.update_field,
+    #                     detailed_intention_recognition_missing_score_classifier,
+    #                     filter_generator
+    #                 )
+    #     info_msgs += await check_electives_field(
+    #                     user_input,
+    #                     redis_accessor.get_field,
+    #                     redis_accessor.update_field,
+    #                     detailed_intention_recognition_missing_electives_classifier,
+    #                     filter_generator
+    #                 )
         
-        # 再次通过 RedisAccessor 检查更新后的字段信息
-        redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
-        missing_keys = [key for key in required_keys if not redis_info.get(key)]
-        print("missing_keys after update:", missing_keys)
-        if "province_id" in missing_keys:
-            info_msgs += ";缺少省份信息"
-        if "score" in missing_keys:
-            info_msgs += ";缺少分数信息"
-        if "elective_subjects" in missing_keys:
-            info_msgs += ";缺少选考信息"
-        if "分数过低" in info_msgs:
-            info_msgs += ";分数过低"
+    #     # 再次通过 RedisAccessor 检查更新后的字段信息
+    #     redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
+    #     missing_keys = [key for key in required_keys if not redis_info.get(key)]
+    #     print("missing_keys after update:", missing_keys)
+    #     if "province_id" in missing_keys:
+    #         info_msgs += ";缺少省份信息"
+    #     if "score" in missing_keys:
+    #         info_msgs += ";缺少分数信息"
+    #     if "elective_subjects" in missing_keys:
+    #         info_msgs += ";缺少选考信息"
+    #     if "分数过低" in info_msgs:
+    #         info_msgs += ";分数过低"
         
-        if info_msgs:
-            print("info_msgs:", info_msgs)
-            last_message.additional_kwargs["info"] = info_msgs
+    #     if info_msgs:
+    #         print("info_msgs:", info_msgs)
+    #         last_message.additional_kwargs["info"] = info_msgs
         
-        if not missing_keys and (not info_msgs or "分数过低" not in info_msgs):
-            last_message.additional_kwargs["retriever"] = "需要专门检索"
-            print("需要专门检索")
-        else:
-            last_message.additional_kwargs["retriever"] = "不需要检索"
-            print("不需要检索")
+    #     if not missing_keys and (not info_msgs or "分数过低" not in info_msgs):
+    #         last_message.additional_kwargs["retriever"] = "需要专门检索"
+    #         print("需要专门检索")
+    #     else:
+    #         last_message.additional_kwargs["retriever"] = "不需要检索"
+    #         print("不需要检索")
 
 
     @time_this("designed_retriever_node")
@@ -1294,14 +1255,14 @@ def create_gaokao_agent(
                     allow_partial=False
                 )
             elif len(messages) >= 3 and isinstance(last_message, SystemMessage) and (
-                messages[-2].additional_kwargs.get("retriever") == "需要专门检索" or 
-                messages[-2].additional_kwargs.get("retriever") == "高分/低分定制"
+                messages[-3].additional_kwargs.get("retriever") == "需要专门检索" or 
+                messages[-3].additional_kwargs.get("retriever") == "高分/低分定制"
             ):
                 # 定制化回答情形：保留系统消息、 以及最后一次用户输入
                 print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
-                    max_tokens=3,
+                    max_tokens=4,
                     strategy="last",
                     allow_partial=False
                 )
@@ -1355,18 +1316,6 @@ def create_gaokao_agent(
             elif last_message.additional_kwargs.get("hello")=="不需要重写":
                 return "intention_recognition_node"
         return "rewrite_node"
-    
-    # def rewrite_selector(state: agentState) -> Literal["check_rewrite_consistency_node", "agent_node"]:
-    #     last_message = state["messages"][-1]
-    #     if last_message.additional_kwargs.get("hello"):
-    #         return "agent_node"
-    #     return "check_rewrite_consistency_node"
-    
-    # def consistency_selector(state: agentState) -> Literal["intention_recognition_node", "agent_node"]:
-    #     last_message = state["messages"][-1]
-    #     if last_message.additional_kwargs.get("hello"):
-    #         return "agent_node"
-    #     return "intention_recognition_node"
     
     def intention_recognition_selector(state: agentState):
         last_message = state["messages"][-1]
