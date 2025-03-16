@@ -774,7 +774,7 @@ def create_gaokao_agent(
         rerank_dict = {}
         for seg in ["可冲击", "较稳妥", "可保底"]:
             items = retriever_dict.get(seg, [])
-            results = reranker.rerank(query_text, items, top_k=5)
+            results = reranker.rerank(query_text, items, top_k=3)
             rerank_dict[seg] = results
         
         final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
