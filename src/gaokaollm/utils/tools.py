@@ -264,6 +264,113 @@ def save_class_help_to_log(class_obj):
 
     print(f"帮助文档已保存到 {log_file_path}")
 
+# 在extract_province_score_and_query_text函数内部增加额外字段提取
+
+def extract_all_fields_from_filter(filter_result):
+    """
+    从filter_result中提取所有标准字段，包括大学、专业、年份等
+    
+    返回格式：
+    {
+        "school": 学校名称或None, 
+        "major": 专业名称或None,
+        "year": 年份或None,
+        "province": 省份名称或None, 
+        "province_id": 省份ID或None,
+        "subjects": 选科列表或None,
+        "score": 分数或None,
+        "query_text": 查询文本列表或None
+    }
+    """
+    fields = {
+        "school": None,
+        "major": None,
+        "year": None,
+        "province": None,
+        "province_id": None,
+        "subjects": None,
+        "score": None,
+        "query_text": None
+    }
+    
+    # 检查是否为标准格式
+    if "大学：" in filter_result or "省份：" in filter_result or "选科：" in filter_result:
+        # 解析每一行
+        for line in filter_result.split('\n'):
+            line = line.strip()
+            if line.startswith('大学：'):
+                school_text = line[3:].strip()
+                if school_text != "无":
+                    fields["school"] = school_text
+            elif line.startswith('专业：'):
+                major_text = line[3:].strip()
+                if major_text != "无":
+                    fields["major"] = major_text
+            elif line.startswith('年份：'):
+                year_text = line[3:].strip()
+                if year_text != "无":
+                    fields["year"] = year_text
+            elif line.startswith('省份：'):
+                province_text = line[3:].strip()
+                if province_text != "无":
+                    # 移除可能的"省"、"市"后缀
+                    province = province_text.replace("省", "").replace("市", "")
+                    fields["province"] = province
+                    # 查找省份ID
+                    try:
+                        fields["province_id"] = province_name_dict.get(province)
+                    except (KeyError, TypeError):
+                        pass
+            elif line.startswith('选科：'):
+                subjects_text = line[3:].strip()
+                if subjects_text != "无":
+                    # 处理逗号分隔的选科列表
+                    fields["subjects"] = [s.strip() for s in subjects_text.split(",") if s.strip()]
+            elif line.startswith('分数：'):
+                score_text = line[3:].strip()
+                if score_text != "无":
+                    try:
+                        fields["score"] = int(score_text)
+                    except ValueError:
+                        print(f"无法将分数 '{score_text}' 转换为整数")
+            elif line.startswith('其他信息：'):
+                other_info = line[5:].strip()
+                if other_info != "无" and other_info != "无,0":
+                    # 尝试解析权重格式的信息 (文本,权重)
+                    query_texts = []
+                    if ',' in other_info:
+                        parts = other_info.split(',')
+                        if len(parts) >= 2:
+                            text = parts[0].strip()
+                            try:
+                                weight = float(parts[1].strip())
+                                query_texts.append((text, weight))
+                            except ValueError:
+                                query_texts.append((text, 1.0))
+                    else:
+                        # 如果没有权重格式，直接添加
+                        query_texts.append((other_info, 1.0))
+                    
+                    if query_texts:
+                        fields["query_text"] = query_texts
+        
+        # 如果未能从直接解析中提取到分数、省份和选科，尝试使用原有extract_province_score_and_query_text功能
+        try:
+            score, province_id, subjects, query_text = extract_province_score_and_query_text(filter_result)
+            if not fields["score"] and score:
+                fields["score"] = score
+            if not fields["province_id"] and province_id:
+                fields["province_id"] = province_id
+                fields["province"] = get_province_name(province_id)
+            if not fields["subjects"] and subjects:
+                fields["subjects"] = subjects
+            if not fields["query_text"] and query_text:
+                fields["query_text"] = query_text
+        except Exception as e:
+            print(f"提取额外信息时出错: {e}")
+    
+    return fields
+
 def extract_province_score_and_query_text(filter_result):
     """
     从 filter_result 中提取分数、省份 ID、选科信息和查询文本。
