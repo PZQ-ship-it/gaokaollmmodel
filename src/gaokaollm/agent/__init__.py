@@ -363,10 +363,10 @@ def create_gaokao_agent(
             info_msgs += ";缺少分数信息"
         if "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
-        
+
+        intercept_result = "否"  # 默认不拦截
         # 10. 检查是否需要重写
         if not fields["school"] and not fields["major"] and not fields["year"] and not fields["province_id"] and not fields["score"] and not fields["subjects"]:
-            intercept_result = "否"  # 默认不拦截
             if intercept_generator is not None:
                 with time_block("llm_call_intercept_generator"):
                     intercept_result = await intercept_generator.ainvoke({"user_input": user_input})
