@@ -125,7 +125,7 @@ intercept_template: ChatPromptTemplate = ChatPromptTemplate.from_messages(
             - 输出：是
 
             完全不知所云的输入拦截
-            - 特征：乱码、无意义字符、无法解析的语句、不在100-900之间的纯数字
+            - 特征：乱码、无意义字符(拼音不在此列，请根据拼音可能的含义去理解)、无法解析的语句、不在100-900之间的纯数字
             - 输出：是
 
             事务型对话放行
