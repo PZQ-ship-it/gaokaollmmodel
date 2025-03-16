@@ -30,6 +30,7 @@ from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import Runnable
 from langchain_core.runnables import RunnableConfig
 from langchain_text_splitters import TextSplitter
+from langgraph.types import StreamWriter
 from typing_extensions import Optional
 import pandas as pd
 from functools import wraps
@@ -246,11 +247,12 @@ def create_gaokao_agent(
         return {"messages": [], "user_input":user_input}
     
     @time_this("state_trace_node")
-    async def state_trace_node(state: agentState):
+    async def state_trace_node(state: agentState,writer: StreamWriter):
         """
         状态追踪节点：负责在rewrite前提取和检测各类字段
         只使用filter_generator和intercept_generator进行LLM调用，其余逻辑基于提取的字段进行
         """
+        writer("正在优化用户问题以更好匹配信息…")
         print("entering state_trace_node...")
         last_message = state["messages"][-1]
         if not isinstance(last_message, HumanMessage):
@@ -582,7 +584,8 @@ def create_gaokao_agent(
         return {"messages": [last_message], "user_input": modified_input}
     
     @time_this("intention_recognition_node")
-    async def intention_recognition_node(state: agentState):
+    async def intention_recognition_node(state: agentState,writer: StreamWriter):
+        writer("正在检索相关信息以优化回答…")
         print("entering intention_recognition_node...")
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
