@@ -600,36 +600,65 @@ def create_gaokao_agent(
             
             # 根据字段类型使用不同的正则表达式模式
             if field_name == "school":
-                # 替换学校名称
-                pattern = fr'\b{re.escape(rewrite_value)}\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                # 替换学校名称 - 不使用\b边界标记
+                pattern = re.escape(rewrite_value)
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换学校名称: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
             elif field_name == "major":
                 # 替换专业名称
-                pattern = fr'\b{re.escape(rewrite_value)}\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                pattern = re.escape(rewrite_value)
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换专业名称: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
             elif field_name == "province":
                 # 替换省份名称
-                pattern = fr'\b{re.escape(rewrite_value)}(?:省|市)?\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                pattern = f"{re.escape(rewrite_value)}(?:省|市)?"
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换省份名称: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
             elif field_name == "score":
                 # 替换分数
-                pattern = fr'\b{re.escape(rewrite_value)}(?:分)?\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                pattern = f"{re.escape(rewrite_value)}(?:分)?"
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换分数: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
             elif field_name == "subjects":
-                # 选科信息可能会比较复杂，需要更多逻辑
-                # 这里只是简单替换
-                pattern = fr'\b{re.escape(rewrite_value)}\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                # 选科信息替换
+                pattern = re.escape(rewrite_value)
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换选科信息: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
             elif field_name == "year":
                 # 替换年份
-                pattern = fr'\b{re.escape(rewrite_value)}(?:年)?\b'
-                modified_input = re.sub(pattern, redis_value, modified_input)
-                modified = True
+                pattern = f"{re.escape(rewrite_value)}(?:年)?"
+                result, count = re.subn(pattern, redis_value, modified_input)
+                if count > 0:
+                    print(f"替换年份: 将 '{rewrite_value}' 替换为 '{redis_value}'，替换次数: {count}")
+                    modified_input = result
+                    modified = True
+                else:
+                    print(f"未找到匹配项: '{rewrite_value}'")
         
         # 如果进行了修改，更新last_message的内容
         if modified:
@@ -648,7 +677,7 @@ def create_gaokao_agent(
             "school_exists": school_exists,
             "major_exists": major_exists
         }
- 
+    
         return {"messages": [last_message], "user_input": modified_input}
     
     @time_this("intention_recognition_node")
