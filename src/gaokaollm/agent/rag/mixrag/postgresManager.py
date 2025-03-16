@@ -321,6 +321,7 @@ class DatabaseManager:
             # 执行基础查询
             self.cur.execute(query, params)
             results = self.cur.fetchall()
+            # print(f"results1: {results}")
             
             # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
             if not results and university and "无" not in university:
@@ -331,6 +332,7 @@ class DatabaseManager:
                     """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
                     self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
                     results = self.cur.fetchall()
+                    # print(f"results2: {results}")
             
             # 根据 other_info 使用向量相似度对结果进行排序
             if other_info and results:
@@ -339,6 +341,16 @@ class DatabaseManager:
                 results = sorted(results, key=lambda x: self._cosine_similarity(query_vector, x[1]), reverse=True)
             else:
                 results = [(result[:-1], []) for result in results]
+            
+            # 对于选科要求查询，过滤掉包含"特招"的结果
+            if type == 'subject_requirement':
+                filtered_results = []
+                for result in results:
+                    row = result[0]
+                    # 检查选科要求字段是否包含"特招"
+                    if row[4] is not None and "特招" not in row[4]:
+                        filtered_results.append(result)
+                results = filtered_results
             
             # 应用 top_k 限制，确保只返回指定数量的结果
             results = results[:top_k]
@@ -367,7 +379,6 @@ class DatabaseManager:
                     )
                 formatted_results.append(result_str)
             return formatted_results
-
         except Exception as e:
             if type == 'university_scores':
                 logger.error(f"查询大学分数线失败: {str(e)}")

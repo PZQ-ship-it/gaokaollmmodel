@@ -31,7 +31,11 @@ class RedisDatabase:
           "province_id": "省份ID",
           "elective_subjects": "选考科目，用逗号隔开，例如：物理, 化学, 生物",
           "score": "分数",
-          "update_time": "更新时间"
+          "update_time": "更新时间",
+          "school": "学校名称",
+          "major": "专业名称",
+          "year": "年份",
+          "preferences": "偏好信息"
         }
         如果数据中缺失字段，则默认填充为空字符串。
         """
@@ -44,7 +48,11 @@ class RedisDatabase:
                 else str(data.get("elective_subjects", ""))
             ),
             "score": str(data.get("score", "")),
-            "update_time": str(data.get("update_time", ""))  # Added update_time field
+            "update_time": str(data.get("update_time", "")),  
+            "school": str(data.get("school", "")),
+            "major": str(data.get("major", "")),  # 新增专业字段
+            "year": str(data.get("year", "")),    # 新增年份字段
+            "preferences": str(data.get("preferences", ""))  # 新增偏好信息字段
         }
         return self.client.hmset(key, complete_data)
 
@@ -104,6 +112,14 @@ class RedisAccessor:
 
     def update_field(self, field: str, value: str) -> None:
         self.redis_db.update_key(self.uid, {field: value})
+        
+    def get_all_fields(self) -> dict:
+        """获取所有字段的值"""
+        return self.redis_db.get_key(self.uid)
+    
+    def update_multiple_fields(self, fields_dict: dict) -> None:
+        """更新多个字段的值"""
+        self.redis_db.update_key(self.uid, fields_dict)
 
 # 示例使用（测试用，可根据需要删除）
 if __name__ == "__main__":
@@ -112,14 +128,18 @@ if __name__ == "__main__":
     test_data = {
         "province_id": "",
         "elective_subjects": "",
-        "score": ""
+        "score": "",
+        "school": "",
+        "major": "",
+        "year": "",
+        "preferences": ""
     }
     # 创建键值对
     db.create_key(test_uid, test_data)
     # 输出键值对内容
     print(db.get_key(test_uid))
     # 更新示例：更新province_id和score
-    db.update_key(test_uid, {"province_id": "1", "score": "666"})
+    db.update_key(test_uid, {"province_id": "1", "score": "666", "school": "北京大学", "major": "计算机科学与技术"})
     print(db.get_key(test_uid))
     # 重置键值对
     db.reset_value(test_uid)
