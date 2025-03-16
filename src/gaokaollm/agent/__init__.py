@@ -365,10 +365,11 @@ def create_gaokao_agent(
             info_msgs += ";缺少选考信息"
         
         # 10. 检查是否需要重写
-        intercept_result = "否"  # 默认不拦截
-        if intercept_generator is not None:
-            with time_block("llm_call_intercept_generator"):
-                intercept_result = await intercept_generator.ainvoke({"user_input": user_input})
+        if not fields["school"] and not fields["major"] and not fields["year"] and not fields["province_id"] and not fields["score"] and not fields["subjects"]:
+            intercept_result = "否"  # 默认不拦截
+            if intercept_generator is not None:
+                with time_block("llm_call_intercept_generator"):
+                    intercept_result = await intercept_generator.ainvoke({"user_input": user_input})
         
         # 如果是社交型对话或消息历史少于2条，不需要重写
         needs_rewrite = len(state["messages"]) > 2
