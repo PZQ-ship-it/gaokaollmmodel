@@ -687,161 +687,6 @@ def create_gaokao_agent(
                         last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
         return {"messages": []}
-     
-    # async def check_province_field(user_input: str, 
-    #                                update_field: Callable[[str, str], None],
-    #                                province_classifier, filter_generator) -> str:
-    #     """
-    #     检查、提取省份字段，并通过回调更新（不直接访问数据库）
-    #     """
-    #     info_msgs = ""
-    #     with time_block("llm_call_province_classifier"):
-    #         cls_res = await province_classifier.ainvoke({"user_input": user_input})
-    #     if "是" in cls_res:
-    #         with time_block("llm_call_filter_generator"):
-    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
-    #         try:
-    #             _, province, _, _ = extract_province_score_and_query_text(filter_result)
-    #         except Exception:
-    #             province = ""
-    #         update_field("province_id", province)
-    #         if not province:
-    #             info_msgs += ";省份信息提取失败"
-    #     return info_msgs
-    
-    # async def check_score_field(user_input: str, 
-    #                             get_field: Callable[[str], str],
-    #                             update_field: Callable[[str, str], None],
-    #                             score_classifier, filter_generator) -> str:
-    #     """
-    #     检查、提取分数字段，并通过回调更新（不直接访问数据库）
-    #     """
-    #     info_msgs = ""
-    #     with time_block("llm_call_score_classifier"):
-    #         cls_res = await score_classifier.ainvoke({"user_input": user_input})
-    #     print("存在待提取的分数字段:", cls_res)
-    #     if "是" in cls_res:
-    #         print("call filter_generator for score")
-    #         with time_block("llm_call_filter_generator"):
-    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
-    #         print("filter_result:", filter_result)
-    #         try:
-    #             score, _, _, _ = extract_province_score_and_query_text(filter_result)
-    #         except Exception:
-    #             score = ""
-    #         try:
-    #             score_int = int(score)
-    #         except Exception:
-    #             score_int = None
-    #         province_str = get_field("province_id") or "0"
-    #         try:
-    #             province_int = int(province_str)
-    #         except Exception:
-    #             province_int = 0
-    #         if score_int is None or not check_score_valid(score_int, province_int):
-    #             info_msgs += ";分数信息非法"
-    #         else:
-    #             update_field("score", score)
-    #             if check_score_low(score_int, province_int):
-    #                 info_msgs += ";分数过低"
-    #                 print("分数过低")
-    #             print("score:", score)
-    #     return info_msgs
-    
-    # async def check_electives_field(user_input: str,
-    #                                 get_field: Callable[[str], str],
-    #                                 update_field: Callable[[str, str], None],
-    #                                 electives_classifier, filter_generator) -> str:
-    #     """
-    #     检查、提取选考信息字段，并通过回调更新（不直接访问数据库）
-    #     """
-    #     info_msgs = ""
-    #     with time_block("llm_call_electives_classifier"):
-    #         cls_res = await electives_classifier.ainvoke({"user_input": user_input})
-    #     if "是" in cls_res:
-    #         with time_block("llm_call_filter_generator"):
-    #             filter_result = await filter_generator.ainvoke({"user_input": user_input})
-    #         try:
-    #             _, _, subjects, _ = extract_province_score_and_query_text(filter_result)
-    #         except Exception:
-    #             subjects = ""
-    #         if isinstance(subjects, str):
-    #             subjects_list = [s.strip() for s in subjects.split(",") if s.strip()]
-    #         else:
-    #             subjects_list = subjects
-    #         province_str = get_field("province_id") or "0"
-    #         try:
-    #             province_int = int(province_str)
-    #         except Exception:
-    #             province_int = 0
-    #         if not check_elective_subjects_valid(subjects_list, province_int):
-    #             info_msgs += ";选考信息非法"
-    #         elif subjects_list:
-    #             update_field("elective_subjects", subjects)
-    #             print("subjects:", subjects)
-    #     return info_msgs
-    
-    
-    # async def handle_missing_keys(state: agentState, last_message, user_input):
-    #     private_info = state["private_info"]
-    #     required_keys = ["score", "province_id", "elective_subjects"]
-        
-    #     # 使用 RedisAccessor 全面管理数据库访问
-    #     redis_accessor = RedisAccessor(private_info)
-    #     # 从 RedisAccessor 获取当前各字段的值
-    #     redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
-    #     print("redis_info:", redis_info)
-        
-    #     missing_keys = [key for key in required_keys if not redis_info.get(key)]
-    #     print("missing_keys:", missing_keys)
-    #     info_msgs = ""
-        
-    #     # 调用封装函数，传入 redis_accessor 的回调方法
-    #     info_msgs += await check_province_field(
-    #                     user_input,
-    #                     redis_accessor.update_field,
-    #                     detailed_intention_recognition_missing_province_classifier,
-    #                     filter_generator
-    #                 )
-    #     info_msgs += await check_score_field(
-    #                     user_input,
-    #                     redis_accessor.get_field,
-    #                     redis_accessor.update_field,
-    #                     detailed_intention_recognition_missing_score_classifier,
-    #                     filter_generator
-    #                 )
-    #     info_msgs += await check_electives_field(
-    #                     user_input,
-    #                     redis_accessor.get_field,
-    #                     redis_accessor.update_field,
-    #                     detailed_intention_recognition_missing_electives_classifier,
-    #                     filter_generator
-    #                 )
-        
-    #     # 再次通过 RedisAccessor 检查更新后的字段信息
-    #     redis_info = {key: redis_accessor.get_field(key) for key in required_keys}
-    #     missing_keys = [key for key in required_keys if not redis_info.get(key)]
-    #     print("missing_keys after update:", missing_keys)
-    #     if "province_id" in missing_keys:
-    #         info_msgs += ";缺少省份信息"
-    #     if "score" in missing_keys:
-    #         info_msgs += ";缺少分数信息"
-    #     if "elective_subjects" in missing_keys:
-    #         info_msgs += ";缺少选考信息"
-    #     if "分数过低" in info_msgs:
-    #         info_msgs += ";分数过低"
-        
-    #     if info_msgs:
-    #         print("info_msgs:", info_msgs)
-    #         last_message.additional_kwargs["info"] = info_msgs
-        
-    #     if not missing_keys and (not info_msgs or "分数过低" not in info_msgs):
-    #         last_message.additional_kwargs["retriever"] = "需要专门检索"
-    #         print("需要专门检索")
-    #     else:
-    #         last_message.additional_kwargs["retriever"] = "不需要检索"
-    #         print("不需要检索")
-
 
     @time_this("designed_retriever_node")
     async def designed_retriever_node(state: agentState):
@@ -879,24 +724,12 @@ def create_gaokao_agent(
         user_input = state["messages"][-1].content
         
         # 从Redis获取学校和专业信息
-        school = redis_accessor.get_field("school")
         major = redis_accessor.get_field("major")
         
-        # 调用 filter_generator 获取过滤结果，并解析出 query_text_list
-        with time_block("llm_call_filter_generator"):
-            filter_result = await filter_generator.ainvoke({"user_input": user_input})
-        print("filter_result:", filter_result)
-        try:
-            _tmp_score, _tmp_province, _tmp_subjects, query_text_list = extract_province_score_and_query_text(filter_result)
-        except Exception as e:
-            print(f"filter_result 解析错误: {e}")
-            # 默认值处理
-            query_text_list = []
-            # 如果有学校或专业信息，添加为查询词
-            if school:
-                query_text_list.append((school, 1.0))
-            if major:
-                query_text_list.append((major, 1.0))
+        query_text_list = []
+        query_text_list.append(redis_accessor.get_field("preferences"))
+        if major:
+            query_text_list.append((major, 2.0))
         
         # year 字段优先从Redis获取，如果没有则使用默认值
         year_str = redis_accessor.get_field("year")
@@ -1009,35 +842,10 @@ def create_gaokao_agent(
         redis_accessor = RedisAccessor(private_info)
         
         # 获取学校和专业信息
-        university = redis_accessor.get_field("school")
-        major = redis_accessor.get_field("major")
-        year = redis_accessor.get_field("year")
-        province_id = redis_accessor.get_field("province_id")
-        
-        # 如果Redis中没有相关字段，则调用filter_generator提取
-        if not (university or major or year):
-            # 调用过滤器获取查询条件
-            with time_block("llm_call_filter_generator"):
-                filter_result = await filter_generator.ainvoke({"user_input": user_input})
-            
-            # 解析过滤器结果并更新Redis未储存的字段
-            for line in filter_result.split('\n'):
-                line = line.strip()
-                if line.startswith('大学：') and not university:
-                    university_text = line[3:].strip()
-                    if university_text != "无":
-                        university = university_text
-                        redis_accessor.update_field("school", university)
-                elif line.startswith('专业：') and not major:
-                    major_text = line[3:].strip()
-                    if major_text != "无":
-                        major = major_text
-                        redis_accessor.update_field("major", major)
-                elif line.startswith('年份：') and not year:
-                    year_text = line[3:].strip()
-                    if year_text != "无":
-                        year = year_text
-                        redis_accessor.update_field("year", year)
+        university = redis_accessor.get_field("school") if redis_accessor.get_field("school") else None
+        major = redis_accessor.get_field("major") if redis_accessor.get_field("major") else None
+        year = redis_accessor.get_field("year") if redis_accessor.get_field("year") else None
+        province_id = redis_accessor.get_field("province_id") if redis_accessor.get_field("province_id") else None
         
         # 获取省份名称
         province = ""
