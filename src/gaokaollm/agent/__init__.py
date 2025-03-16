@@ -610,8 +610,8 @@ def create_gaokao_agent(
             last_message.content = modified_input
         
         # 从redis accessor中获取必要字段
-        school = redis_accessor.get_field("school")
-        major = redis_accessor.get_field("major")
+        school = fields["school"]
+        major = fields["major"]
         # 检查实体是否存在
         school_exists = entity_manager.school_exists(school) if school else False
         major_exists = entity_manager.major_exists(major) if major else False
@@ -664,9 +664,9 @@ def create_gaokao_agent(
                 if major_exists or school_exists:
                     if major_exists and not school_exists:
                         with time_block("llm_call_gaokao_question_classification_classifier"):
-                            create_close_question_detail_classification_classifier_res = await close_question_detail_classification_classifier.ainvoke({"user_input": user_input})                 
-                        print("create_close_question_detail_classification_classifier_res:", create_close_question_detail_classification_classifier_res)
-                        if create_close_question_detail_classification_classifier_res == "1":
+                            close_question_detail_classification_classifier_res = await close_question_detail_classification_classifier.ainvoke({"user_input": user_input})                 
+                        print("close_question_detail_classification_classifier_res:", close_question_detail_classification_classifier_res)
+                        if close_question_detail_classification_classifier_res == "1":
                             # 不重复handle_missing_keys的逻辑，直接使用last_message中的info字段
                             if last_message.additional_kwargs.get("info"):
                                 # info字段已由state_trace_node设置
@@ -685,7 +685,7 @@ def create_gaokao_agent(
                                     last_message.additional_kwargs["retriever"] = "不需要检索"
                             
                             return {"messages": [last_message]}
-                        elif create_close_question_detail_classification_classifier_res == "2":
+                        elif close_question_detail_classification_classifier_res == "2":
                             pass
                     else:
                         pass
