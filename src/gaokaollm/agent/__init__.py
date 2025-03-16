@@ -45,7 +45,7 @@ from src.gaokaollm.agent.prompt_generators import generate_retriever_prompt, gen
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
 from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
 # from src.gaokaollm.utils.Logger import get_logger
-from src.gaokaollm.utils.tools import extract_province_score_and_query_text,get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs,check_score_low,province_score_line_dic,extract_all_fields_from_filter
+from src.gaokaollm.utils.tools import get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,get_all_agent_outputs,check_score_low,province_score_line_dic,extract_all_fields_from_filter
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
