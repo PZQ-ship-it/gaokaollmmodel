@@ -774,7 +774,7 @@ def create_gaokao_agent(
         rerank_dict = {}
         for seg in ["可冲击", "较稳妥", "可保底"]:
             items = retriever_dict.get(seg, [])
-            results = reranker.rerank(query_text, items, top_k=3)
+            results = reranker.rerank(query_text, items, top_k=5)
             rerank_dict[seg] = results
         
         final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
@@ -842,10 +842,10 @@ def create_gaokao_agent(
         redis_accessor = RedisAccessor(private_info)
         
         # 获取学校和专业信息
-        university = redis_accessor.get_field("school") if redis_accessor.get_field("school") else None
-        major = redis_accessor.get_field("major") if redis_accessor.get_field("major") else None
-        year = redis_accessor.get_field("year") if redis_accessor.get_field("year") else None
-        province_id = redis_accessor.get_field("province_id") if redis_accessor.get_field("province_id") else None
+        university = redis_accessor.get_field("school")
+        major = redis_accessor.get_field("major")
+        year = redis_accessor.get_field("year")
+        province_id = redis_accessor.get_field("province_id")
         
         # 获取省份名称
         province = ""
