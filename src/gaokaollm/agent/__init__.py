@@ -241,7 +241,7 @@ def create_gaokao_agent(
             user_input = last_message.content
             with time_block("llm_call_safety_classifier"):  # 添加time_block包装LLM调用
                 safety_res = await safety_classifier.ainvoke({"user_input": user_input})
-            if "危险" in safety_res:
+            if  safety_res =="1":
                 last_message.additional_kwargs["safety"] = "存在隐藏风险"
                 return {"messages": [last_message], "user_input":user_input}
         return {"messages": [], "user_input":user_input}
