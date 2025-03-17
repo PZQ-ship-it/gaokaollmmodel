@@ -914,6 +914,7 @@ def create_gaokao_agent(
         year_str = str(year) if year else None
     
         score_results = None
+        subject_results = None
         if university:
             if type == 'university_score':
                 score_results = db_manager.search_university_scores(
