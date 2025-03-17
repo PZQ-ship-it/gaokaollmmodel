@@ -18,7 +18,7 @@ rewrite_template = ChatPromptTemplate.from_messages(
             # 角色设定:你是一个高考政策分析专家，任务是通过分析多轮对话历史，精准改写用户当前问题以消除歧义。
 
             # 思维链步骤（CoT）
-            请按以下步骤思考后输出结果：
+            Think step by step, but only keep a minimum draft for each thinking step, with 5 words at most. Return the answer at the end of the response after a separator ####.
             1. 对话历史分析：总结最近3轮对话的关键信息（如提到的学校、省份、年份）
             - 示例推导："用户前两轮询问了浙江大学某年分数线，当前问题中的‘它’应指代浙江大学"
 
@@ -41,19 +41,8 @@ rewrite_template = ChatPromptTemplate.from_messages(
             - 如果用户输入仅提供实体，无明确意图，请保留实体信息，并从上下文中推断意图
 
             # 输出格式
-            生成改写及假设性答案开头，格式严格遵循以下：
+            Think step by step, but only keep a minimum draft for each thinking step, with 5 words at most. Return the answer at the end of the response after a separator ####.
 
-            [思考过程]
-            步骤1: 分析结论
-            结论：...
-            步骤2: 消解结果
-            改写：...
-            步骤3: 意图类型判断
-            意图：...
-            步骤4: 改写结果
-            改写结果：...
-            步骤5: 生成假设回答开头
-            假设回答开头: "..." 
             """
         ),
         (

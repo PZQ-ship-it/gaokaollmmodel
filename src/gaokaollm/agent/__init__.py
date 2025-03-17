@@ -405,7 +405,8 @@ def create_gaokao_agent(
 
             if rewrite_user_input:
                 # aggregation_res = await aggregation_generator.ainvoke({"rewrites": rewrite_user_input,"user_input": user_input})
-                match = re.search(r'改写结果：\s*(.*?)\s*步骤5:', rewrite_user_input)
+                # 提取####后的内容
+                match = re.search(r"####(.*?)", rewrite_user_input, re.S)
                 rewrite_res = match.group(1).strip() if match else rewrite_user_input
                 print("rewrite_res",rewrite_res)
             
