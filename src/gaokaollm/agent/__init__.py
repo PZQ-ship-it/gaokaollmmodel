@@ -1150,7 +1150,7 @@ def create_gaokao_agent(
                 print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
-                    max_tokens=4,
+                    max_tokens=3,
                     strategy="last",
                     allow_partial=False
                 )
@@ -1163,7 +1163,7 @@ def create_gaokao_agent(
                 print("选科要求或分数线查询情形：保留系统消息、提示消息和最后一次用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
-                    max_tokens=4,
+                    max_tokens=3,
                     strategy="last",
                     allow_partial=False
                 )
