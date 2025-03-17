@@ -1121,7 +1121,7 @@ def create_gaokao_agent(
         trunc_config = llm_truncation_config
         last_message = messages[-1] if messages else None
         if last_message:
-            if isinstance(last_message, HumanMessage) and last_message.additional_kwargs.get("hello") == "社交型对话":
+            if last_message.additional_kwargs.get("hello") == "社交型对话":
                 print("社交型对话：保留用户输入")
                 trunc_config = TruncationConfig(
                     token_counter=len,
@@ -1129,7 +1129,7 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif isinstance(last_message, SystemMessage) and (
+            elif  (
                 messages[-2].additional_kwargs.get("safety") is not None or
                 # messages[-2].additional_kwargs.get("not_support_function") is not None or
                 messages[-2].additional_kwargs.get("info") is not None
@@ -1142,9 +1142,12 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif len(messages) >= 3 and isinstance(last_message, SystemMessage) and (
+            elif len(messages) >= 3 and(
                 messages[-3].additional_kwargs.get("retriever") == "需要专门检索" or 
-                messages[-3].additional_kwargs.get("retriever") == "高分/低分定制"
+                messages[-3].additional_kwargs.get("retriever") == "高分/低分定制"or
+                messages[-3].additional_kwargs.get("retriever") == "需要选科要求检索" or
+                messages[-3].additional_kwargs.get("retriever") == "需要分数线检索" or
+                messages[-3].additional_kwargs.get("retriever") == "需要选课与分数线检索"
             ):
                 # 定制化回答情形：保留系统消息、 以及最后一次用户输入
                 print("定制化回答情形：保留系统消息、 以及最后一次用户输入")
@@ -1154,21 +1157,13 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif len(messages) >= 4 and isinstance(messages[-1], SystemMessage) and isinstance(messages[-2], SystemMessage) and (
-                messages[-3].additional_kwargs.get("retriever") == "需要选科要求检索" or
-                messages[-3].additional_kwargs.get("retriever") == "需要分数线检索" or
-                messages[-3].additional_kwargs.get("retriever") == "需要选课与分数线检索"
-            ):
-                # 选科要求或分数线查询情形：保留系统消息、提示消息和最后一次用户输入
-                print("选科要求或分数线查询情形：保留系统消息、提示消息和最后一次用户输入")
+            else:
                 trunc_config = TruncationConfig(
                     token_counter=len,
                     max_tokens=3,
                     strategy="last",
                     allow_partial=False
                 )
-            else:
-                pass
         else:
             pass
         
