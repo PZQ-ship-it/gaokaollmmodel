@@ -841,11 +841,88 @@ def create_gaokao_agent(
             ]
         }
     
-    # 2. 添加一个新的复合检索节点
     @time_this("combined_retriever_node") 
     async def combined_retriever_node(state: agentState):
         print('combined retriever for both score and subject requirements')
-        return await university_score_subject_requirement_criteria_func(state, "combined")
+        db_manager = DatabaseManager()
+        
+        # 获取当前用户输入
+        user_input = state["messages"][-1].content
+        private_info = state["private_info"]
+        last_message = state["messages"][-1]
+    
+        # 首先检查additional_kwargs中的info字段，避免重复检测
+        if last_message.additional_kwargs.get("info"):
+            info = last_message.additional_kwargs.get("info")
+            if "分数信息非法" in info or "选考信息非法" in info:
+                return {"messages": [last_message]}
+                
+        # 使用RedisAccessor获取已经存储的信息
+        redis_accessor = RedisAccessor(private_info)
+        
+        # 获取学校和专业信息
+        university = redis_accessor.get_field("school")
+        major = redis_accessor.get_field("major")
+        year = redis_accessor.get_field("year")
+        province_id = redis_accessor.get_field("province_id")
+        
+        # 获取省份名称
+        province = ""
+        if province_id:
+            try:
+                province_int = int(province_id)
+                province = get_province_name(province_int)
+            except Exception:
+                # 如果province_id不是整数，可能是省份名称
+                province = province_id
+                
+        # 如果未提供年份，使用当前年份
+        if not year or year == "无":
+            year = "2024"  # 默认年份为字符串形式
+    
+        print("以下是选科/分数线查询条件：")
+        print("university:", university)
+        print("major:", major)
+        print("year:", year)
+        print("province:", province)
+    
+        # 处理大学名称和专业名称为"无"的情况
+        if university == "无":
+            university = None
+        if major == "无":
+            major = None
+            
+        # 确保年份为字符串类型
+        year_str = str(year) if year else None
+    
+        if university:
+            # 使用合并查询方法获取结果
+            combined_results = db_manager.search_combined_info(
+                year=year_str,
+                university=university,
+                major=major,
+                province=province,
+                other_info=None,
+                top_k=10
+            )
+            
+            header = f"为您查询到{university}，{year}年，{major or ''}专业的综合信息："
+            
+            content_lines = [header]
+            if combined_results:
+                for result in combined_results:
+                    content_lines.append(str(result))
+            else:
+                content_lines.append("未找到相关信息。")
+                
+            content = "\n".join(content_lines)
+            db_manager.close()
+            return {"messages": [SystemMessage(content=content)]}
+        
+        # 如果没有找到大学信息
+        content = "未能识别您查询的大学信息，请提供明确的大学名称。"    
+        db_manager.close()
+        return {"messages": [SystemMessage(content=content)]}
  
     # 查询大学分数线信息
     @time_this("university_score_retriever_node")
@@ -985,13 +1062,21 @@ def create_gaokao_agent(
         db_manager.close()
         return {"messages": [SystemMessage(content=content)]}
 
-    # LLM response
+    # 修改agent_node函数相关部分
     @time_this("agent_node")
-    async def agent_node(state: agentState,config: RunnableConfig):
+    async def agent_node(state: agentState, config: RunnableConfig):
         messages = state["messages"][:]
         last_message = state["messages"][-1]
-
-        # hint message will disappear in the next round of conversation
+        private_info = state["private_info"]
+        redis_accessor = RedisAccessor(private_info)
+    
+        # 获取用户基本信息（一次性获取避免重复访问Redis）
+        user_score = redis_accessor.get_field("score") or "未提供"
+        user_subjects = redis_accessor.get_field("elective_subjects") or "未提供"
+        province_id_str = redis_accessor.get_field("province_id")
+        user_province = get_province_name(int(province_id_str)) if province_id_str and province_id_str.isdigit() else "未提供"
+    
+        # safety检查保持不变
         if (isinstance(last_message, HumanMessage)
             and last_message.additional_kwargs.get("safety") is not None):
             print("----safty problem----\n")
@@ -999,19 +1084,24 @@ def create_gaokao_agent(
                 content=generate_safety_prompt()
             )
             messages.append(hint_message)
-
+    
         # 检查是否是分数线查询结果，但包含不支持的功能标记
-        if (len(messages) > 0 and 
+        if (len(messages) > 1 and 
             isinstance(messages[-1], SystemMessage) and 
             messages[-2].additional_kwargs.get("retriever") == "需要分数线检索" and
             messages[-2].additional_kwargs.get("not_support_function") is not None):
             
-            # 处理同时包含分数线查询结果和不支持功能的情况
             print("----分数线查询+不支持功能----\n")
             not_support_info = messages[-2].additional_kwargs.get("not_support_function")
             
+            # 添加用户分数信息
+            user_info = f"""## 用户信息
+            - 分数：{user_score}
+            - 省份：{user_province}
+            """
+            
             hint_message = SystemMessage(
-                content="当前情况是" + not_support_info + generate_not_support_prompt()
+                content="当前情况是" + not_support_info + generate_not_support_prompt() + "\n" + user_info
             )
             messages.append(hint_message)
         
@@ -1021,8 +1111,15 @@ def create_gaokao_agent(
             messages[-2].additional_kwargs.get("retriever") == "需要选科要求检索"):
             
             print("----选科要求查询----\n")
+            
+            # 添加用户选科信息
+            user_info = f"""## 用户信息
+            - 选科：{user_subjects}
+            - 省份：{user_province}
+            """
+            
             hint_message = SystemMessage(
-                content=generate_subject_requirement_prompt()
+                content=generate_subject_requirement_prompt() + "\n" + user_info
             )
             messages.append(hint_message)
         
@@ -1033,18 +1130,43 @@ def create_gaokao_agent(
             not messages[-2].additional_kwargs.get("not_support_function")):
             
             print("----分数线查询----\n")
+            
+            # 添加用户分数信息
+            user_info = f"""## 用户信息
+            - 分数：{user_score}
+            - 省份：{user_province}
+            """
+            
             hint_message = SystemMessage(
-                content=generate_university_score_prompt()
+                content=generate_university_score_prompt() + "\n" + user_info
             )
             messages.append(hint_message)
-
+    
+        # 处理复合查询（同时查询分数线和选科要求）
         if (len(messages) > 1 and
             isinstance(messages[-1], SystemMessage) and
-            messages[-2].additional_kwargs.get("retriever") == "需要选课与分数线检索" and 
-            not messages[-2].additional_kwargs.get("not_support_function")):
+            messages[-2].additional_kwargs.get("retriever") == "需要选课与分数线检索"):
+            
             print("----选课与分数线查询----\n")
+            
+            # 检查是否存在不支持的功能
+            not_support_info = messages[-2].additional_kwargs.get("not_support_function")
+            
+            # 添加用户综合信息
+            user_info = f"""## 用户信息
+            - 分数：{user_score}
+            - 选科：{user_subjects}
+            - 省份：{user_province}
+            """
+            
+            # 构建提示内容（根据是否存在不支持功能）
+            prompt_content = generate_combined_prompt()
+            
+            if not_support_info:
+                prompt_content = "当前情况是" + not_support_info + generate_not_support_prompt() + "\n" + prompt_content
+            
             hint_message = SystemMessage(
-                content=generate_combined_prompt()+generate_university_score_prompt()+generate_subject_requirement_prompt()+"\n用户输入为:"+messages[-2].content
+                content=prompt_content + "\n" + user_info + "\n用户输入为:" + messages[-2].content
             )
             messages.append(hint_message)
 
@@ -1097,7 +1219,7 @@ def create_gaokao_agent(
                 return {"messages":[AIMessage(content=customized_prompt)]}
 
         # hint message will disappear in the next round of conversation
-        if(isinstance(last_message, SystemMessage)):
+        if(len(messages) > 1 and isinstance(messages[-1], SystemMessage)):
             last_2th_message = state["messages"][-2]
             if last_2th_message.additional_kwargs.get("retriever") == "需要专门检索":
                 print("----定制化回答----\n")
@@ -1129,7 +1251,7 @@ def create_gaokao_agent(
                     strategy="last",
                     allow_partial=False
                 )
-            elif  (
+            elif len(messages) >= 2 and (
                 messages[-2].additional_kwargs.get("safety") is not None or
                 # messages[-2].additional_kwargs.get("not_support_function") is not None or
                 messages[-2].additional_kwargs.get("info") is not None

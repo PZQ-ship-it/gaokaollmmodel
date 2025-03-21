@@ -386,3 +386,112 @@ class DatabaseManager:
                 logger.error(f"查询大学选科要求失败: {str(e)}")
             traceback.print_exc()
             return []
+        
+
+    def search_combined_info(self, year: str, university: str, major: str = None, province:str = None, other_info: str = None, top_k: int = 10) -> list:
+        """
+        同时查询大学分数线和选科要求信息，返回合并结果
+        """
+        try:
+            # 查询所有需要的字段
+            init_query = """SELECT 
+                university_name,
+                major_name,
+                year,
+                min_score,
+                min_rank,
+                admission_batch,
+                admission_province_id,
+                subject_requirements,
+                vector_vector
+            FROM documents_new"""
+            
+            # 基础查询条件
+            conditions = ["1=1"]
+            params = []
+            
+            # 年份过滤
+            if year and "无" not in year:
+                year_num = re.findall(r'\d+', year)
+                if year_num:
+                    conditions.append("year = %s")
+                    params.append(f"{year_num[0]}")
+            
+            # 大学名称过滤
+            if university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
+                    params.extend([f"%{u}%" for u in uni_candidates])
+            
+            # 专业名称过滤
+            if major and "无" not in major:
+                major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                if major_candidates:
+                    conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
+                    params.extend([f"%{m}%" for m in major_candidates])
+                    
+            # 省份过滤
+            if province and "无" not in province:
+                conditions.append("admission_province_id = %s")
+                params.append(f"{province_name_dict[province]}")
+            
+            # 构建基础查询
+            query = init_query + """
+                WHERE {}
+            """.format(" AND ".join(conditions))
+            
+            # 执行基础查询
+            self.cur.execute(query, params)
+            results = self.cur.fetchall()
+            
+            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
+            if not results and university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    query = init_query + """
+                    WHERE ({})
+                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                    results = self.cur.fetchall()
+            
+            # 根据 other_info 使用向量相似度对结果进行排序
+            if other_info and results:
+                query_vector = self.embeddings.embed_query(other_info)
+                results = [(result[:-1], json.loads(result[-1])) for result in results]
+                results = sorted(results, key=lambda x: self._cosine_similarity(query_vector, x[1]), reverse=True)
+            else:
+                results = [(result[:-1], []) for result in results]
+            
+            # 过滤掉包含"特招"的结果
+            filtered_results = []
+            for result in results:
+                row = result[0]
+                # 检查选科要求字段是否包含"特招"
+                if row[7] is not None and "特招" not in row[7]:
+                    filtered_results.append(result)
+            
+            # 应用 top_k 限制
+            filtered_results = filtered_results[:top_k]
+            
+            # 格式化结果，同时包含分数线和选科要求信息
+            formatted_results = []
+            for result in filtered_results:
+                row = result[0]
+                result_str = (
+                    f"学校：{row[0]}\t"
+                    f"专业：{row[1] if row[1] else '所有专业'}\t"
+                    f"年份：{row[2]}\t"
+                    f"最低分：{row[3] if row[3] else '暂无数据'}\t"
+                    f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
+                    f"批次：{row[5] if row[5] else '暂无数据'}\t"
+                    f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}\t"
+                    f"选科要求：{row[7] if row[7] else '暂无数据'}"
+                )
+                formatted_results.append(result_str)
+            return formatted_results
+        
+        except Exception as e:
+            logger.error(f"同时查询大学分数线和选科要求失败: {str(e)}")
+            traceback.print_exc()
+            return []
