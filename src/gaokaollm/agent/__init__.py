@@ -768,19 +768,22 @@ def create_gaokao_agent(
         query_text_list = []
         vectorized_query_text_list = []
         
-        # 获取向量嵌入，等待完成
+        # 修改designed_retriever_node函数中的向量处理
         with time_block("designed_retriever_embeddings_wait"):
             embedding_status = redis_accessor.check_embedding_status()
             if embedding_status in ["pending", "processing", "completed"]:
                 print("检测到向量计算任务，等待完成...")
                 embeddings_data = redis_accessor.get_embeddings()
                 
-                if embeddings_data:
+                if embeddings_data and len(embeddings_data) > 0:
                     print(f"成功获取 {len(embeddings_data)} 个预计算向量")
                     # 构建向量化查询列表
                     for text, weight, vector in embeddings_data:
                         query_text_list.append((text, weight))
                         vectorized_query_text_list.append((vector, weight))
+                    print(f"添加了 {len(vectorized_query_text_list)} 个向量到查询列表")
+                else:
+                    print("未找到预计算向量或返回为空，使用默认检索")
         
         # 使用向量化搜索，即使向量为空
         print("使用向量化搜索方法")

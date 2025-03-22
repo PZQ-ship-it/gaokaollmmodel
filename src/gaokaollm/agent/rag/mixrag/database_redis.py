@@ -18,9 +18,8 @@ logger = logging.getLogger(__name__)
 
 embedding_executor = ThreadPoolExecutor(max_workers=2)
 
-# 修改worker_calculate_embeddings函数以使用单一模型实例
 def worker_calculate_embeddings(uid, tasks):
-    """后台工作进程，计算嵌入向量并存入Redis"""
+    """后台工作进程，计算嵌入向量并存入Redis - 改进版"""
     try:  
         # Redis连接设置
         r_bin = redis.StrictRedis(
@@ -49,22 +48,13 @@ def worker_calculate_embeddings(uid, tasks):
             r_bin.delete(f"{uid}_embeddings")
             
             # 使用共享的CustomEmbeddings实例
-            
             embeddings = CustomEmbeddings()
-            
-            # 添加心跳以确认进程活动
-            last_heartbeat = time.time()
             
             # 处理每个任务
             success_count = 0
             for i, (field, text, weight) in enumerate(tasks):
                 try:
                     print(f"[Worker] {uid} 计算向量 {i+1}/{len(tasks)}: {field} = '{text}'")
-                    
-                    # 心跳更新
-                    if time.time() - last_heartbeat > 5:
-                        r_text.hset(f"{uid}_embedding_status", "heartbeat", str(time.time()))
-                        last_heartbeat = time.time()
                     
                     # 执行向量计算
                     vector = embeddings.embed_query(text)
@@ -86,29 +76,46 @@ def worker_calculate_embeddings(uid, tasks):
                     
                     value = json.dumps(data)
                     
-                    # 存储到Redis
+                    # 存储到Redis并确保成功
                     key = f"{uid}_embeddings"
-                    r_bin.hset(key, field, value)
+                    field_key = f"{field}_{i}"  # 添加索引确保唯一性
                     
-                    # 验证存储结果
-                    if r_bin.hexists(key, field):
-                        print(f"[Worker] {uid} 成功存储向量 {i+1}/{len(tasks)}: {field}")
-                        success_count += 1
-                    else:
-                        print(f"[Worker] {uid} 存储向量失败 {i+1}/{len(tasks)}: {field}")
+                    # 尝试存储并验证
+                    store_attempts = 3
+                    for attempt in range(store_attempts):
+                        r_bin.hset(key, field_key, value)
+                        if r_bin.hexists(key, field_key):
+                            print(f"[Worker] {uid} 成功存储向量 {i+1}/{len(tasks)}: {field} (尝试 {attempt+1})")
+                            success_count += 1
+                            break
+                        else:
+                            print(f"[Worker] {uid} 存储向量失败 {i+1}/{len(tasks)}: {field} (尝试 {attempt+1})")
+                            time.sleep(0.1)  # 短暂延迟后重试
+                    
+                    # 验证总体存储状态
+                    if i % 2 == 0 or i == len(tasks) - 1:
+                        count = r_bin.hlen(key)
+                        print(f"[Worker] {uid} 当前已存储 {count} 个向量")
                         
                 except Exception as e:
                     print(f"[Worker] {uid} 处理任务 {i+1}/{len(tasks)} 出错: {e}")
                     traceback.print_exc()
             
-            # 更新完成状态
+            # 再次验证存储结果
+            time.sleep(0.5)  # 短暂延迟确保数据持久化
             embedding_count = r_bin.hlen(f"{uid}_embeddings")
-            r_text.hset(f"{uid}_embedding_status", "status", "completed")
-            r_text.hset(f"{uid}_embedding_status", "message", f"Completed {success_count}/{len(tasks)} tasks")
-            r_text.hset(f"{uid}_embedding_status", "count", str(embedding_count))
+            print(f"[Worker] {uid} 最终验证: Redis中有 {embedding_count} 个向量")
             
-            print(f"[Worker] {uid} 完成所有任务: {len(tasks)} 个向量")
-            print(f"[Worker] {uid} 最终存储了 {embedding_count} 个向量")
+            # 只有在确认存储了向量后才更新完成状态
+            if embedding_count > 0:
+                r_text.hset(f"{uid}_embedding_status", "status", "completed")
+                r_text.hset(f"{uid}_embedding_status", "message", f"Completed {success_count}/{len(tasks)} tasks")
+                r_text.hset(f"{uid}_embedding_status", "count", str(embedding_count))
+                print(f"[Worker] {uid} 完成所有任务: {success_count}/{len(tasks)} 个向量成功")
+            else:
+                r_text.hset(f"{uid}_embedding_status", "status", "failed")
+                r_text.hset(f"{uid}_embedding_status", "message", "No vectors stored")
+                print(f"[Worker] {uid} 任务失败: 未存储任何向量")
             
         except Exception as e:
             # 记录错误状态
@@ -278,9 +285,9 @@ class RedisAccessor:
     def get_embeddings(self):
         """获取计算好的向量嵌入 - 优化版"""
         # 检查状态并等待完成
-        max_wait = 10  # 等待10秒
+        max_wait = 1  # 等待10秒
         wait_time = 0
-        interval = 0.2  # 每次等待时间
+        interval = 0.05 # 每次等待时间
         
         print(f"[GetEmbed] 用户 {self.uid} 开始检查向量计算状态")
         
@@ -346,3 +353,22 @@ class RedisAccessor:
         """清除所有存储的嵌入向量"""
         self.r.delete(f"{self.uid}_embeddings")
         self.r_text.delete(f"{self.uid}_embedding_status")
+    
+        # 在search_with_filters_vectorized和search_without_segmentation_vectorized中添加
+    def _ensure_vector_validity(self, vector_list):
+        """确保向量有效，如果不是则返回空"""
+        if not vector_list:
+            return []
+            
+        valid_vectors = []
+        for vector, weight in vector_list:
+            # 检查向量是否为有效的浮点数列表
+            if isinstance(vector, list) and len(vector) > 0 and all(isinstance(x, (int, float)) for x in vector):
+                valid_vectors.append((vector, weight))
+            else:
+                print(f"警告: 跳过无效向量，类型={type(vector)}")
+        
+        return valid_vectors
+    
+    # 在函数中使用
+    
