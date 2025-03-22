@@ -273,14 +273,10 @@ class RedisAccessor:
         status = self.r_text.hget(f"{self.uid}_embedding_status", "status")
         return status or "unknown"
     
+    # 修改get_embeddings方法以使用管道批量获取
+    
     def get_embeddings(self):
-        """获取计算好的向量嵌入
-        
-        等待向量计算完成，最多等待10秒
-        
-        Returns:
-            list: [(text, weight, vector), ...] 或空列表
-        """
+        """获取计算好的向量嵌入 - 优化版"""
         # 检查状态并等待完成
         max_wait = 10  # 等待10秒
         wait_time = 0
@@ -301,15 +297,6 @@ class RedisAccessor:
                 print(f"[GetEmbed] 用户 {self.uid} 未发现向量计算任务")
                 return []
             
-            # 检查进程是否还活着
-            global embedding_processes
-            if self.uid in embedding_processes:
-                process = embedding_processes[self.uid]
-                if not process.is_alive():
-                    print(f"[GetEmbed] 用户 {self.uid} 向量计算进程已终止，但状态为 {status}")
-                    # 检查是否有结果
-                    break
-            
             # 每秒打印一次等待信息
             if wait_time == 0 or wait_time % 1 < interval:
                 print(f"[GetEmbed] 用户 {self.uid} 正在等待向量计算完成... ({wait_time:.1f}/{max_wait}秒, 状态: {status})")
@@ -324,18 +311,15 @@ class RedisAccessor:
             time.sleep(interval)
             wait_time += interval
         
-        # 尝试获取结果，即使状态不是completed
+        # 使用管道批量获取结果
         embeddings_data = []
         try:
-            # 尝试5次获取结果
-            for attempt in range(5):
-                all_values = self.r.hgetall(f"{self.uid}_embeddings")
-                
-                if all_values:
-                    break
-                    
-                print(f"[GetEmbed] 用户 {self.uid} 尝试获取结果 (第{attempt+1}次)")
-                time.sleep(0.2)
+            all_values = {}
+            # 使用管道一次性获取所有结果
+            pipe = self.r.pipeline()
+            pipe.hgetall(f"{self.uid}_embeddings")
+            results = pipe.execute()
+            all_values = results[0] if results else {}
             
             if not all_values:
                 print(f"[GetEmbed] 用户 {self.uid} 未找到嵌入向量数据")
@@ -362,27 +346,3 @@ class RedisAccessor:
         """清除所有存储的嵌入向量"""
         self.r.delete(f"{self.uid}_embeddings")
         self.r_text.delete(f"{self.uid}_embedding_status")
-
-# 示例使用（测试用，可根据需要删除）
-if __name__ == "__main__":
-    db = RedisDatabase()
-    test_uid = "test"
-    test_data = {
-        "province_id": "",
-        "elective_subjects": "",
-        "score": "",
-        "school": "",
-        "major": "",
-        "year": "",
-        "preferences": ""
-    }
-    # 创建键值对
-    db.create_key(test_uid, test_data)
-    # 输出键值对内容
-    print(db.get_key(test_uid))
-    # 更新示例：更新province_id和score
-    db.update_key(test_uid, {"province_id": "1", "score": "666", "school": "北京大学", "major": "计算机科学与技术"})
-    print(db.get_key(test_uid))
-    # 重置键值对
-    db.reset_value(test_uid)
-    print(db.get_key(test_uid))
