@@ -3,66 +3,18 @@ import os
 import re
 import psycopg2
 import json
-from src.gaokaollm.model.embedding_model import CustomEmbeddings
-from src.gaokaollm.utils.tools import postgres_column_translation 
+import random
 import traceback
 import logging
-import re
-from src.gaokaollm.utils.tools import province_name_dict, province_id_dict
+import numpy as np
+
+from src.gaokaollm.model.embedding_model import CustomEmbeddings
+from src.gaokaollm.utils.tools import province_name_dict, province_id_dict,postgres_column_translation,validate_subjects 
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
-import random
+from src.gaokaollm.utils.timer import time_this, time_block, global_timer  # 添加计时工具
+
 
 logger = logging.getLogger(__name__)
-
-def validate_subjects(subject_req: str, user_subjects: list[str]) -> bool:
-    srs = re.split(r'[，,]', subject_req)
-    # print(f"[DEBUG] Original: '{subject_req}', Stripped: '{srs}'")
-
-    if srs == "" or srs == "不限":
-        # print("[DEBUG] Subject requirements are empty or unlimited.")
-        return True
-    for sr in srs:
-        must_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)必选", sr)
-        # print(f"[DEBUG] Must pattern: {must_pattern}")
-        for m in must_pattern:
-            if m not in user_subjects:
-                # print(f"[DEBUG] '{m}' is required but not in user_subjects.")
-                return False
-
-        two_required_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)[、,]([\u4e00-\u9fa5A-Z]+)\(2科必选\)", sr)
-        # print(f"[DEBUG] Two required pattern: {two_required_pattern}")
-        for g1, g2 in two_required_pattern:
-            if not (g1 in user_subjects and g2 in user_subjects):
-                # print(f"[DEBUG] '{g1}', '{g2}' both required but not satisfied.")
-                return False
-
-        three_optional_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)/([\u4e00-\u9fa5A-Z]+)/([\u4e00-\u9fa5A-Z]+)\(3选1\)", sr)
-        # print(f"[DEBUG] Three optional pattern: {three_optional_pattern}")
-        for g1, g2, g3 in three_optional_pattern:
-            if not (g1 in user_subjects or g2 in user_subjects or g3 in user_subjects):
-                # print(f"[DEBUG] One of '{g1}', '{g2}', '{g3}' must be chosen but not found.")
-                return False
-
-        primary = re.search(r"首选([\u4e00-\u9fa5A-Z]+)", sr)
-        if primary:
-            # print(f"[DEBUG] Primary subject: {primary.group(1)}")
-            if primary.group(1) not in user_subjects:
-                # print(f"[DEBUG] Primary subject '{primary.group(1)}' missing.")
-                return False
-
-        secondary = re.search(r"再选([\u4e00-\u9fa5A-Z/]+)", sr)
-        if secondary:
-            opts = secondary.group(1).split('/')
-            # print(f"[DEBUG] Secondary options: {opts}")
-            if "不限" in opts:
-                # print("[DEBUG] No secondary subject requirements.")
-                return True
-            if not any(o in user_subjects for o in opts):
-                # print(f"[DEBUG] None of '{opts}' present in user_subjects.")
-                return False
-
-    # print("[DEBUG] Subject requirements satisfied.")
-    return True
 
 class DatabaseManager:
     def __init__(self, dbname=POSTGRES_DB, user=POSTGRES_USER, password=POSTGRES_PASSWORD, host=POSTGRES_HOST):
@@ -75,127 +27,313 @@ class DatabaseManager:
         self.cur = self.conn.cursor()
         self.embeddings = CustomEmbeddings()
 
+    @time_this("search_with_filters")
     def search_with_filters(self, year, province, score, query_texts, subjects=None, top_k=30):
         # 如果 query_texts 为 None，则赋值为空列表，避免后续报错
         if query_texts is None or query_texts == "" or query_texts == "无" or query_texts == []:
             query_texts = []
             
-        # 1. 构造查询范围：min_score 在 [score-25, score+15]
-        if query_texts:
-            query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
-        else:
+        # 计时：查询向量嵌入计算
+        with time_block("search_with_filters_embed_query"):
             query_vectors = []
-        query = """
-        SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-               admission_batch, level, double_first_class, college985, college211, 
-               city_name, admission_province_id, vector_vector
-        FROM documents_new
-        WHERE year = %s AND admission_province_id = %s AND min_score >= %s - 25 AND min_score <= %s + 15;
-        """
-        self.cur.execute(query, (year, province, score, score))
-        results = self.cur.fetchall()
-        # 转换向量列为浮点数组
-        results = [(r[:-1], json.loads(r[-1])) for r in results]
-        # for result in results:
-        #     print(f"Result: {result[0]}")
-        print(f"subjects: {subjects}")
-        # 2. 按科目信息过滤
-        if subjects:
-            filtered = []
-            for r in results:
-                req = r[0][6] or ""
-                if validate_subjects(req, subjects):
-                    filtered.append(r)
-            results = filtered
-        # print(f"Filtered: {results}")
-        # 3. 计算相似度
-        scored_results = []
-        if not query_vectors:
-            random.shuffle(results)
-            scored_results = [(r[0], 0) for r in results]
-        else:
-            for r in results:
-                total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
-                scored_results.append((r[0], total_sim))
+            if query_texts:
+                query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+        
+        # 计时：数据库查询执行
+        with time_block("search_with_filters_db_query"):
+            query = """
+            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+                   admission_batch, level, double_first_class, college985, college211, 
+                   city_name, admission_province_id, vector_vector
+            FROM documents_new
+            WHERE year = %s AND admission_province_id = %s 
+            AND min_score BETWEEN %s - 25 AND %s + 15;
+            """
+            self.cur.execute(query, (year, province, score, score))
+            results = self.cur.fetchall()
+        
+        # 计时：向量数据转换和科目过滤
+        with time_block("search_with_filters_data_filtering"):
+            # 转换向量列为浮点数组
+            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            
+            # 按科目信息过滤
+            if subjects:
+                filtered = []
+                for r in results:
+                    req = r[0][6] or ""
+                    if validate_subjects(req, subjects):
+                        filtered.append(r)
+                results = filtered
+        
+        # 计时：相似度计算
+        with time_block("search_with_filters_similarity_calc"):
+            scored_results = []
+            if not query_vectors:
+                random.shuffle(results)
+                scored_results = [(r[0], 0, r[1]) for r in results]
+            else:
+                try:
+                    for r in results:
+                        total_sim = sum(np.dot(np.array(query_vector), np.array(r[1])) * weight / 
+                                      (np.linalg.norm(np.array(query_vector)) * np.linalg.norm(np.array(r[1]))) 
+                                      for query_vector, weight in query_vectors)
+                        scored_results.append((r[0], total_sim, r[1]))
+                except ImportError:
+                    for r in results:
+                        total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight 
+                                       for query_vector, weight in query_vectors)
+                        scored_results.append((r[0], total_sim, r[1]))
+        
+        # 计时：结果分类和排序
+        with time_block("search_with_filters_categorize_sort"):
+            result_groups = {
+                "可冲击": [],
+                "较稳妥": [],
+                "可保底": []
+            }
+            
+            for row, sim, _ in scored_results:
+                min_score_val = int(row[4])
+                if score < min_score_val <= score + 15:
+                    result_groups["可冲击"].append((row, sim))
+                elif score - 5 < min_score_val <= score:
+                    result_groups["较稳妥"].append((row, sim))
+                elif score - 25 < min_score_val <= score - 5:
+                    result_groups["可保底"].append((row, sim))
+        
+        # 计时：结果格式化
+        with time_block("search_with_filters_format_results"):
+            final_results = {}
+            for category, items in result_groups.items():
+                items.sort(key=lambda x: x[1], reverse=True)
+                final_results[category] = self._format_results([(r, []) for r, _ in items[:top_k]])
+        
+        return final_results
     
-        # 4. 分段
-        chong_list = []
-        wen_list = []
-        bao_list = []
-        for row, sim in scored_results:
-            min_score_val = int(row[4])  # 确保 min_score_val 是整数
-            if score < min_score_val <= score + 15:
-                chong_list.append((row, sim))
-            elif score - 5 < min_score_val <= score:
-                wen_list.append((row, sim))
-            elif score - 25 < min_score_val <= score - 5:
-                bao_list.append((row, sim))
-    
-        # 5. 分别排序后取 top_k
-        chong_list.sort(key=lambda x: x[1], reverse=True)
-        wen_list.sort(key=lambda x: x[1], reverse=True)
-        bao_list.sort(key=lambda x: x[1], reverse=True)
-    
-        chong_res = self._format_results([(r, []) for r, _ in chong_list[:top_k]])
-        wen_res = self._format_results([(r, []) for r, _ in wen_list[:top_k]])
-        bao_res = self._format_results([(r, []) for r, _ in bao_list[:top_k]])
-    
-        # 6. 返回分段结果
-        return {
-            "可冲击": chong_res,
-            "较稳妥": wen_res,
-            "可保底": bao_res
-        }
-    
+    @time_this("search_without_segmentation")
     def search_without_segmentation(self, year, province, score, query_texts, subjects=None, top_k=30):
         """
         与 search_with_filters 类似，但不进行分层处理，而是返回整体排序后的前 top_k 条记录。
         """
-        if query_texts in [None, "", "无", []]:
-            query_texts = []
-            
-        # 根据 score 选择查询条件
-        if score > 500:
-            query_condition = "min_score >= %s - 50"
-        else:
-            query_condition = "min_score < %s+ 100"
-            
-        if query_texts:
-            query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
-        else:
-            query_vectors = []
-            
-        query = f"""
-        SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-               admission_batch, level, double_first_class, college985, college211, 
-               city_name, admission_province_id, vector_vector
-        FROM documents_new
-        WHERE year = %s AND admission_province_id = %s AND {query_condition};
-        """
-        self.cur.execute(query, (year, province, score))
-        results = self.cur.fetchall()
-        results = [(r[:-1], json.loads(r[-1])) for r in results]
-    
-        if subjects:
-            filtered = []
-            for r in results:
-                req = r[0][6] or ""
-                if validate_subjects(req, subjects):
-                    filtered.append(r)
-            results = filtered
-            
-        scored_results = []
-        if not query_vectors:
-            random.shuffle(results)
-            scored_results = [(r[0], 0) for r in results]
-        else:
-            for r in results:
-                total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
-                scored_results.append((r[0], total_sim))
-                
-        scored_results.sort(key=lambda x: x[1], reverse=True)
-        formatted_results = self._format_results([(r, []) for r, _ in scored_results[:top_k]])
+        # 计时：预处理
+        with time_block("search_without_segmentation_preprocess"):
+            if query_texts in [None, "", "无", []]:
+                query_texts = []
+                    
+            # 根据 score 选择查询条件
+            if score > 500:
+                query_condition = "min_score >= %s - 50"
+            else:
+                query_condition = "min_score < %s+ 100"
         
+        # 计时：查询向量嵌入计算
+        with time_block("search_without_segmentation_embed_query"):
+            if query_texts:
+                query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+            else:
+                query_vectors = []
+        
+        # 计时：数据库查询执行
+        with time_block("search_without_segmentation_db_query"):
+            query = f"""
+            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+                   admission_batch, level, double_first_class, college985, college211, 
+                   city_name, admission_province_id, vector_vector
+            FROM documents_new
+            WHERE year = %s AND admission_province_id = %s AND {query_condition};
+            """
+            self.cur.execute(query, (year, province, score))
+            results = self.cur.fetchall()
+        
+        # 计时：向量数据转换和科目过滤
+        with time_block("search_without_segmentation_data_filtering"):
+            results = [(r[:-1], json.loads(r[-1])) for r in results]
+        
+            if subjects:
+                filtered = []
+                for r in results:
+                    req = r[0][6] or ""
+                    if validate_subjects(req, subjects):
+                        filtered.append(r)
+                results = filtered
+        
+        # 计时：相似度计算
+        with time_block("search_without_segmentation_similarity_calc"):
+            scored_results = []
+            if not query_vectors:
+                random.shuffle(results)
+                scored_results = [(r[0], 0) for r in results]
+            else:
+                for r in results:
+                    total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
+                    scored_results.append((r[0], total_sim))
+        
+        # 计时：结果排序和格式化
+        with time_block("search_without_segmentation_sort_format"):
+            scored_results.sort(key=lambda x: x[1], reverse=True)
+            formatted_results = self._format_results([(r, []) for r, _ in scored_results[:top_k]])
+            
+        return formatted_results
+    
+    @time_this("search_with_filters_vectorized")
+    def search_with_filters_vectorized(self, year, province, score, vectorized_query_texts, subjects=None, top_k=30):
+        """优化版本：接受已经计算好的向量，避免重复计算嵌入向量"""
+        # 如果 vectorized_query_texts 为 None，则赋值为空列表
+        if vectorized_query_texts is None or vectorized_query_texts == []:
+            print("警告：vectorized_query_texts 为空，只执行关键词过滤而不使用向量相似度")
+            vectorized_query_texts = []
+        
+        # 计时：数据库查询执行
+        with time_block("search_with_filters_db_query"):
+            query = """
+            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+                   admission_batch, level, double_first_class, college985, college211, 
+                   city_name, admission_province_id, vector_vector
+            FROM documents_new
+            WHERE year = %s AND admission_province_id = %s 
+            AND min_score BETWEEN %s - 25 AND %s + 15;
+            """
+            self.cur.execute(query, (year, province, score, score))
+            results = self.cur.fetchall()
+        
+        # 计时：向量数据转换和科目过滤
+        with time_block("search_with_filters_data_filtering"):
+            # 转换向量列为浮点数组
+            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            
+            # 按科目信息过滤
+            if subjects:
+                filtered = []
+                for r in results:
+                    req = r[0][6] or ""
+                    if validate_subjects(req, subjects):
+                        filtered.append(r)
+                results = filtered
+        
+        # 计时：相似度计算 - 使用已预计算的向量，如果没有向量则随机排序
+        with time_block("search_with_filters_similarity_calc"):
+            scored_results = []
+            if not vectorized_query_texts:
+                random.shuffle(results)
+                scored_results = [(r[0], 0, r[1]) for r in results]
+            else:
+                try:
+                    # 注意这里直接使用预计算好的向量和权重
+                    for r in results:
+                        total_sim = 0
+                        for vector, weight in vectorized_query_texts:
+                            # 使用numpy优化向量计算
+                            vec1_np = np.array(vector)
+                            vec2_np = np.array(r[1])
+                            dot_product = np.dot(vec1_np, vec2_np)
+                            magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
+                            similarity = float(dot_product / magnitude) if magnitude else 0
+                            total_sim += similarity * weight
+                        scored_results.append((r[0], total_sim, r[1]))
+                except ImportError:
+                    # 兼容性保留原始实现
+                    for r in results:
+                        total_sim = sum(self._cosine_similarity(vector, r[1]) * weight 
+                                       for vector, weight in vectorized_query_texts)
+                        scored_results.append((r[0], total_sim, r[1]))
+        
+        # 剩余代码与原函数相同：分类、排序和格式化
+        with time_block("search_with_filters_categorize_sort"):
+            result_groups = {
+                "可冲击": [],
+                "较稳妥": [],
+                "可保底": []
+            }
+            
+            for row, sim, _ in scored_results:
+                min_score_val = int(row[4])
+                if score < min_score_val <= score + 15:
+                    result_groups["可冲击"].append((row, sim))
+                elif score - 5 < min_score_val <= score:
+                    result_groups["较稳妥"].append((row, sim))
+                elif score - 25 < min_score_val <= score - 5:
+                    result_groups["可保底"].append((row, sim))
+        
+        with time_block("search_with_filters_format_results"):
+            final_results = {}
+            for category, items in result_groups.items():
+                items.sort(key=lambda x: x[1], reverse=True)
+                final_results[category] = self._format_results([(r, []) for r, _ in items[:top_k]])
+        
+        return final_results
+    
+    @time_this("search_without_segmentation_vectorized")
+    def search_without_segmentation_vectorized(self, year, province, score, vectorized_query_texts, subjects=None, top_k=30):
+        """优化版本：接受已经计算好的向量，避免重复计算嵌入向量"""
+        # 如果 vectorized_query_texts 为 None，则赋值为空列表
+        if vectorized_query_texts is None or vectorized_query_texts == []:
+            print("警告：vectorized_query_texts 为空，只执行关键词过滤而不使用向量相似度")
+            vectorized_query_texts = []
+        
+        # 计时：预处理
+        with time_block("search_without_segmentation_preprocess"):
+            # 设置合理的分数范围限制
+            min_score_limit = max(0, score - 30)  # 避免负数分数
+            max_score_limit = score + 30  # 设置上限
+        
+        # 计时：数据库查询执行
+        with time_block("search_without_segmentation_db_query"):
+            query = """
+            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
+                   admission_batch, level, double_first_class, college985, college211, 
+                   city_name, admission_province_id, vector_vector
+            FROM documents_new
+            WHERE year = %s AND admission_province_id = %s 
+            AND min_score BETWEEN %s AND %s
+            LIMIT 1000;
+            """
+            self.cur.execute(query, (year, province, min_score_limit, max_score_limit))
+            results = self.cur.fetchall()
+        
+        # 计时：向量数据转换和科目过滤
+        with time_block("search_without_segmentation_data_filtering"):
+            results = [(r[:-1], json.loads(r[-1])) for r in results]
+        
+            if subjects:
+                filtered = []
+                for r in results:
+                    req = r[0][6] or ""
+                    if validate_subjects(req, subjects):
+                        filtered.append(r)
+                results = filtered
+        
+        # 计时：相似度计算 - 如果向量为空则随机排序
+        with time_block("search_without_segmentation_similarity_calc"):
+            scored_results = []
+            if not vectorized_query_texts:
+                random.shuffle(results)
+                scored_results = [(r[0], 0) for r in results]
+            else:
+                # 使用numpy优化批量向量计算
+                try:
+                    for r in results:
+                        total_sim = 0
+                        for vector, weight in vectorized_query_texts:
+                            # 使用numpy优化向量计算
+                            vec1_np = np.array(vector)
+                            vec2_np = np.array(r[1])
+                            dot_product = np.dot(vec1_np, vec2_np)
+                            magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
+                            similarity = float(dot_product / magnitude) if magnitude else 0
+                            total_sim += similarity * weight
+                        scored_results.append((r[0], total_sim))
+                except ImportError:
+                    for r in results:
+                        total_sim = sum(self._cosine_similarity(vector, r[1]) * weight 
+                                       for vector, weight in vectorized_query_texts)
+                        scored_results.append((r[0], total_sim))
+        
+        # 计时：结果排序和格式化
+        with time_block("search_without_segmentation_sort_format"):
+            scored_results.sort(key=lambda x: x[1], reverse=True)
+            formatted_results = self._format_results([(r, []) for r, _ in scored_results[:top_k]])
+            
         return formatted_results
     
     def search(self, query_text, top_k=10):
@@ -495,3 +633,306 @@ class DatabaseManager:
             logger.error(f"同时查询大学分数线和选科要求失败: {str(e)}")
             traceback.print_exc()
             return []
+        
+    @time_this("search_university_scores_subject_requirement_criteria_vectorized")
+    def search_university_scores_subject_requirement_criteria_vectorized(self, year: str, university: str, 
+                                                                      vectorized_query_texts: list, 
+                                                                      major: str = None, province: str = None, 
+                                                                      top_k: int = 10, type: str = '') -> list:
+        """
+        使用预计算向量查询大学分数线和选科要求
+        
+        Args:
+            vectorized_query_texts: 列表，每项为 (vector, weight) 元组
+            其他参数与原函数相同
+        """
+        try:
+            if type == 'university_scores':
+                init_query = """SELECT 
+                    university_name,
+                    major_name,
+                    year,
+                    min_score,
+                    min_rank,
+                    admission_batch,
+                    admission_province_id,
+                    vector_vector
+                FROM documents_new"""
+            elif type == 'subject_requirement':
+                init_query = """SELECT 
+                    university_name,
+                    major_name,
+                    year,
+                    admission_province_id,
+                    subject_requirements,
+                    vector_vector
+                FROM documents_new"""
+            
+            # 基础查询条件
+            conditions = ["1=1"]
+            params = []
+            
+            # 年份过滤：提取数字后进行匹配
+            if year and "无" not in year:
+                year_num = re.findall(r'\d+', year)
+                if year_num:
+                    conditions.append("year = %s")
+                    params.append(f"{year_num[0]}")
+            
+            # 大学名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
+            if university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
+                    params.extend([f"%{u}%" for u in uni_candidates])
+            
+            # 专业名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
+            if major and "无" not in major:
+                major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                if major_candidates:
+                    conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
+                    params.extend([f"%{m}%" for m in major_candidates])
+                    
+            # 省份过滤，使用固定映射转换
+            if province and "无" not in province:
+                conditions.append("admission_province_id = %s")
+                params.append(f"{province_name_dict[province]}")
+            
+            # 构建基础查询
+            query = init_query + """
+                WHERE {}
+            """.format(" AND ".join(conditions))
+            
+            # 执行基础查询
+            self.cur.execute(query, params)
+            results = self.cur.fetchall()
+            
+            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
+            if not results and university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    query = init_query + """
+                    WHERE ({})
+                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                    results = self.cur.fetchall()
+            
+            # 使用预计算向量对结果进行排序
+            if vectorized_query_texts and results:
+                # 转换向量格式
+                results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
+                scored_results = []
+                
+                for result in results_with_vectors:
+                    row, vector = result
+                    total_sim = 0
+                    
+                    # 使用预计算向量计算相似度
+                    for query_vector, weight in vectorized_query_texts:
+                        # 使用numpy优化向量计算
+                        vec1_np = np.array(query_vector)
+                        vec2_np = np.array(vector)
+                        dot_product = np.dot(vec1_np, vec2_np)
+                        magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
+                        similarity = float(dot_product / magnitude) if magnitude else 0
+                        total_sim += similarity * weight
+                        
+                    scored_results.append((row, total_sim))
+                
+                # 按相似度排序
+                scored_results.sort(key=lambda x: x[1], reverse=True)
+                results = [(row, []) for row, _ in scored_results]
+            else:
+                results = [(result[:-1], []) for result in results]
+            
+            # 对于选科要求查询，过滤掉包含"特招"的结果
+            if type == 'subject_requirement':
+                filtered_results = []
+                for result in results:
+                    row = result[0]
+                    # 检查选科要求字段是否包含"特招"
+                    if row[4] is not None and "特招" not in row[4]:
+                        filtered_results.append(result)
+                results = filtered_results
+            
+            # 应用 top_k 限制，确保只返回指定数量的结果
+            results = results[:top_k]
+            
+            # 格式化结果
+            formatted_results = []
+            for result in results:
+                row = result[0]
+                if type == 'university_scores':
+                    result_str = (
+                        f"学校：{row[0]}\t"
+                        f"专业：{row[1] if row[1] else '所有专业'}\t"
+                        f"年份：{row[2]}\t"
+                        f"最低分：{row[3] if row[3] else '暂无数据'}\t"
+                        f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
+                        f"批次：{row[5] if row[5] else '暂无数据'}\t"
+                        f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}"
+                    )
+                elif type == 'subject_requirement':
+                    result_str = (
+                        f"学校：{row[0]}\t"
+                        f"专业：{row[1] if row[1] else '所有专业'}\t"
+                        f"年份：{row[2]}\t"
+                        f"省份：{province_id_dict[row[3]] if row[3] else '暂无数据'}\t"
+                        f"选科要求：{row[4] if row[4] else '暂无数据'}\t"
+                    )
+                formatted_results.append(result_str)
+            return formatted_results
+        except Exception as e:
+            if type == 'university_scores':
+                logger.error(f"查询大学分数线失败: {str(e)}")
+            elif type == 'subject_requirement':
+                logger.error(f"查询大学选科要求失败: {str(e)}")
+            traceback.print_exc()
+            return []
+    
+    @time_this("search_combined_info_vectorized")
+    def search_combined_info_vectorized(self, year: str, university: str, vectorized_query_texts: list,
+                                      major: str = None, province: str = None, top_k: int = 10) -> list:
+        """
+        使用预计算向量同时查询大学分数线和选科要求信息
+        
+        Args:
+            vectorized_query_texts: 列表，每项为 (vector, weight) 元组
+            其他参数与原函数相同
+        """
+        try:
+            # 查询所有需要的字段
+            init_query = """SELECT 
+                university_name,
+                major_name,
+                year,
+                min_score,
+                min_rank,
+                admission_batch,
+                admission_province_id,
+                subject_requirements,
+                vector_vector
+            FROM documents_new"""
+            
+            # 基础查询条件
+            conditions = ["1=1"]
+            params = []
+            
+            # 年份过滤
+            if year and "无" not in year:
+                year_num = re.findall(r'\d+', year)
+                if year_num:
+                    conditions.append("year = %s")
+                    params.append(f"{year_num[0]}")
+            
+            # 大学名称过滤
+            if university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
+                    params.extend([f"%{u}%" for u in uni_candidates])
+            
+            # 专业名称过滤
+            if major and "无" not in major:
+                major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                if major_candidates:
+                    conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
+                    params.extend([f"%{m}%" for m in major_candidates])
+                    
+            # 省份过滤
+            if province and "无" not in province:
+                conditions.append("admission_province_id = %s")
+                params.append(f"{province_name_dict[province]}")
+            
+            # 构建基础查询
+            query = init_query + """
+                WHERE {}
+            """.format(" AND ".join(conditions))
+            
+            # 执行基础查询
+            self.cur.execute(query, params)
+            results = self.cur.fetchall()
+            
+            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
+            if not results and university and "无" not in university:
+                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                if uni_candidates:
+                    query = init_query + """
+                    WHERE ({})
+                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                    results = self.cur.fetchall()
+            
+            # 使用预计算向量对结果进行排序
+            if vectorized_query_texts and results:
+                # 转换向量格式
+                results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
+                scored_results = []
+                
+                for result in results_with_vectors:
+                    row, vector = result
+                    total_sim = 0
+                    
+                    # 使用预计算向量计算相似度
+                    for query_vector, weight in vectorized_query_texts:
+                        # 使用numpy优化向量计算
+                        vec1_np = np.array(query_vector)
+                        vec2_np = np.array(vector)
+                        dot_product = np.dot(vec1_np, vec2_np)
+                        magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
+                        similarity = float(dot_product / magnitude) if magnitude else 0
+                        total_sim += similarity * weight
+                        
+                    scored_results.append((row, total_sim))
+                
+                # 按相似度排序
+                scored_results.sort(key=lambda x: x[1], reverse=True)
+                results = [(row, []) for row, _ in scored_results]
+            else:
+                results = [(result[:-1], []) for result in results]
+            
+            # 过滤掉包含"特招"的结果
+            filtered_results = []
+            for result in results:
+                row = result[0]
+                # 检查选科要求字段是否包含"特招"
+                if row[7] is not None and "特招" not in row[7]:
+                    filtered_results.append(result)
+            
+            # 应用 top_k 限制
+            filtered_results = filtered_results[:top_k]
+            
+            # 格式化结果，同时包含分数线和选科要求信息
+            formatted_results = []
+            for result in filtered_results:
+                row = result[0]
+                result_str = (
+                    f"学校：{row[0]}\t"
+                    f"专业：{row[1] if row[1] else '所有专业'}\t"
+                    f"年份：{row[2]}\t"
+                    f"最低分：{row[3] if row[3] else '暂无数据'}\t"
+                    f"最低位次：{row[4] if row[4] else '暂无数据'}\t"
+                    f"批次：{row[5] if row[5] else '暂无数据'}\t"
+                    f"省份：{province_id_dict[row[6]] if row[6] else '暂无数据'}\t"
+                    f"选科要求：{row[7] if row[7] else '暂无数据'}"
+                )
+                formatted_results.append(result_str)
+            return formatted_results
+        
+        except Exception as e:
+            logger.error(f"同时查询大学分数线和选科要求失败: {str(e)}")
+            traceback.print_exc()
+            return []
+    
+    # 添加包装方法支持向量化搜索
+    def search_university_scores_vectorized(self, year: str, university: str, vectorized_query_texts: list,
+                                          major: str = None, province:str = None, top_k: int = 10) -> list:
+        """向量化版本的大学分数线搜索"""
+        return self.search_university_scores_subject_requirement_criteria_vectorized(
+            year, university, vectorized_query_texts, major, province, top_k, "university_scores")
+    
+    def search_subject_requirement_vectorized(self, year: str, university: str, vectorized_query_texts: list,
+                                           major: str = None, province:str = None, top_k: int = 10) -> list:
+        """向量化版本的选科要求搜索"""
+        return self.search_university_scores_subject_requirement_criteria_vectorized(
+            year, university, vectorized_query_texts, major, province, top_k, "subject_requirement")

@@ -1,6 +1,7 @@
 import torch
 from BCEmbedding import RerankerModel
 from src.gaokaollm.agent.config.settings import BCE_V1_PATH
+from src.gaokaollm.utils.timer import time_this, time_block, global_timer  # 添加计时工具
 
 class CustomReranker:
     model = RerankerModel(
@@ -11,7 +12,8 @@ class CustomReranker:
     def compute_score(self, sentence_pairs: list[list[str]]) -> list[float]:
         scores = self.model.compute_score(sentence_pairs)
         return scores
-
+    
+    @time_this("rerank")
     def rerank(self, query: str, passages: list[str], top_k: int = 10) -> list[tuple[str, float]]:
         rerank_results = self.model.rerank(query, passages)
         # 假设 rerank_results 是一个字典，包含 'rerank_passages' 和 'rerank_scores' 两个键

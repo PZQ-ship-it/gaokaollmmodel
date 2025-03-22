@@ -537,3 +537,53 @@ def check_score_low(score: int, province_id: int = None) -> bool:
         return score < province_score_line_dic[province]
     else:
         pass
+    
+def validate_subjects(subject_req: str, user_subjects: list[str]) -> bool:
+    srs = re.split(r'[，,]', subject_req)
+    # print(f"[DEBUG] Original: '{subject_req}', Stripped: '{srs}'")
+
+    if srs == "" or srs == "不限":
+        # print("[DEBUG] Subject requirements are empty or unlimited.")
+        return True
+    for sr in srs:
+        must_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)必选", sr)
+        # print(f"[DEBUG] Must pattern: {must_pattern}")
+        for m in must_pattern:
+            if m not in user_subjects:
+                # print(f"[DEBUG] '{m}' is required but not in user_subjects.")
+                return False
+
+        two_required_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)[、,]([\u4e00-\u9fa5A-Z]+)\(2科必选\)", sr)
+        # print(f"[DEBUG] Two required pattern: {two_required_pattern}")
+        for g1, g2 in two_required_pattern:
+            if not (g1 in user_subjects and g2 in user_subjects):
+                # print(f"[DEBUG] '{g1}', '{g2}' both required but not satisfied.")
+                return False
+
+        three_optional_pattern = re.findall(r"([\u4e00-\u9fa5A-Z]+)/([\u4e00-\u9fa5A-Z]+)/([\u4e00-\u9fa5A-Z]+)\(3选1\)", sr)
+        # print(f"[DEBUG] Three optional pattern: {three_optional_pattern}")
+        for g1, g2, g3 in three_optional_pattern:
+            if not (g1 in user_subjects or g2 in user_subjects or g3 in user_subjects):
+                # print(f"[DEBUG] One of '{g1}', '{g2}', '{g3}' must be chosen but not found.")
+                return False
+
+        primary = re.search(r"首选([\u4e00-\u9fa5A-Z]+)", sr)
+        if primary:
+            # print(f"[DEBUG] Primary subject: {primary.group(1)}")
+            if primary.group(1) not in user_subjects:
+                # print(f"[DEBUG] Primary subject '{primary.group(1)}' missing.")
+                return False
+
+        secondary = re.search(r"再选([\u4e00-\u9fa5A-Z/]+)", sr)
+        if secondary:
+            opts = secondary.group(1).split('/')
+            # print(f"[DEBUG] Secondary options: {opts}")
+            if "不限" in opts:
+                # print("[DEBUG] No secondary subject requirements.")
+                return True
+            if not any(o in user_subjects for o in opts):
+                # print(f"[DEBUG] None of '{opts}' present in user_subjects.")
+                return False
+
+    # print("[DEBUG] Subject requirements satisfied.")
+    return True

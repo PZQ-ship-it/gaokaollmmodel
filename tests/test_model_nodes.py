@@ -2,9 +2,11 @@ import sys
 import os
 import time
 import asyncio
+import statistics
 from datetime import datetime
 import argparse
 from collections import defaultdict
+import logging
 
 # 获取项目根目录
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -21,7 +23,9 @@ from src.gaokaollm.utils.timer import time_this, time_block
 from src.gaokaollm.utils.tools import concat_history_and_content
 from langchain.callbacks import get_openai_callback
 
-# 在文件开始处添加LLM调用名称的中文映射字典
+# 配置日志
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 # LLM调用名称的中文映射
 LLM_NAME_MAPPING = {
@@ -37,28 +41,7 @@ LLM_NAME_MAPPING = {
     "llm_call_open_question_classification_classifier": "开放式问题分类调用",
     "llm_call_agent": "AI回答生成调用",
     "llm_call_summary_generator": "摘要生成调用",
-    "llm_call_aggregation_generator": "信息聚合调用",
-    
-    # 模型创建函数
-    "create_safety_classifier": "安全检查模型初始化",
-    "create_intention_recognition_classifier": "意图识别模型初始化",
-    "create_detailed_intention_recognition_classifier": "详细意图识别模型初始化",
-    "create_detailed_intention_recognition_missing_score_classifier": "分数缺失检测模型初始化",
-    "create_detailed_intention_recognition_missing_province_classifier": "省份缺失检测模型初始化",
-    "create_detailed_intention_recognition_missing_electives_classifier": "选科缺失检测模型初始化",
-    "create_gaokao_question_classification_classifier": "高考问题分类模型初始化",
-    "create_ask_for_info_classifier": "信息请求识别模型初始化",
-    "create_close_question_classification_classifier": "封闭式问题分类模型初始化",
-    "create_open_question_classification_classifier": "开放式问题分类模型初始化",
-    "create_score_question_classification_classifier": "分数问题分类模型初始化",
-    "create_close_question_detail_classification_classifier": "封闭式问题细分类模型初始化",
-    "create_filter_generator": "关键词提取模型初始化",
-    "create_university_score_classifier": "大学分数线查询模型初始化",
-    "create_subject_requirement_classifier": "选科要求查询模型初始化",
-    "create_rewrite_generator": "问题改写模型初始化",
-    "create_intercept_generator": "社交型对话检测模型初始化",
-    "create_summary_generator": "摘要生成模型初始化",
-    "create_aggregation_generator": "信息聚合模型初始化"
+    "llm_call_aggregation_generator": "信息聚合调用"
 }
 
 # 模型名称中文映射
@@ -66,6 +49,40 @@ MODEL_NAME_MAPPING = {
     "qwen-local": "本地千问模型",
     "qwen-api": "API千问模型",
     "qwen-deepseek": "千问+DeepSeek混合模型"
+}
+
+EMBEDDING_WAIT_MAPPING = {
+    "designed_retriever_embeddings_wait": "志愿检索向量计算等待",
+    "combined_retriever_embeddings_wait": "综合检索向量计算等待",
+    "university_score_retriever_embeddings_wait": "分数线检索向量计算等待",
+    "search_with_filters_vectorized": "向量化分层检索",
+    "search_without_segmentation_vectorized": "向量化备选检索"
+}
+
+DB_RERANK_NAME_MAPPING = {
+    "search_with_filters_vectorized": "志愿分层检索",
+    "search_without_segmentation_vectorized": "志愿备选检索", 
+    "rerank": "结果重排序",
+    "search_university_scores_subject_requirement_criteria_vectorized": "大学选科分数线向量检索",
+    "search_combined_info_vectorized": "综合信息向量检索"
+}
+
+SEARCH_STEP_MAPPING = {
+    # search_with_filters 子步骤
+    "search_with_filters_embed_query": "查询向量嵌入计算",
+    "search_with_filters_db_query": "数据库查询执行",
+    "search_with_filters_data_filtering": "向量数据转换和过滤",
+    "search_with_filters_similarity_calc": "相似度计算",
+    "search_with_filters_categorize_sort": "结果分类和排序",
+    "search_with_filters_format_results": "结果格式化",
+    
+    # search_without_segmentation 子步骤
+    "search_without_segmentation_preprocess": "数据预处理",
+    "search_without_segmentation_embed_query": "查询向量嵌入计算",
+    "search_without_segmentation_db_query": "数据库查询执行", 
+    "search_without_segmentation_data_filtering": "向量数据转换和过滤",
+    "search_without_segmentation_similarity_calc": "相似度计算",
+    "search_without_segmentation_sort_format": "结果排序和格式化"
 }
 
 
@@ -81,7 +98,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     """
     
     # 初始化数据
-    print("初始化模型...")
+    logger.info("初始化模型...")
     
     # 添加本地模型
     model_manager.add_ollama_model("qwen", "qwen2.5:7b", temperature=0.0)
@@ -98,10 +115,11 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     try:
         model_manager.add_ollama_model("deepseek", "deepseek-r1:14b", temperature=0.0)
     except Exception as e:
-        print(f"无法加载deepseek模型: {e}")
+        logger.warning(f"无法加载deepseek模型: {e}")
     
     # 测试提示
     all_test_prompts = [
+    "我来自河北，考了700分，选了历史科学生物，想读金融专业，请为我推荐志愿",
     "我考了595分，录取省份是上海，选科有物理和化学，请给出志愿填报建议",
     "浙江大学计算机专业的选科要求是什么？",
     "上海市浙江大学计算机专业的最低分是多少？",
@@ -141,8 +159,8 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     "大学",
     "专业",
     "选科要求是什么",
-    "我来自河北，考了800分，选了历史政治生物，想读金融专业，请为我推荐志愿"
-    "我来自河北，考了700分，选了历史科学生物，想读金融专业，请为我推荐志愿",
+    "我来自河北，考了800分，选了历史政治生物，想读金融专业，请为我推荐志愿",
+    
     "我来自河北，考了700分，选了历史物理生物，想读金融专业，请为我推荐志愿",
     "我来自河北，考了700分，选了历史技术生物，想读金融专业，请为我推荐志愿",
     "我来自浙江，考了700分，选了历史技术地理，想读金融专业，请为我推荐志愿",
@@ -162,8 +180,9 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     if prompts_to_test and prompts_to_test < len(all_test_prompts):
         test_prompts = all_test_prompts[:prompts_to_test]
     
-    # 完整Agent流程测试
-    print("\n===== 节点性能测试 =====")
+    test_count = len(test_prompts)
+    
+    # 初始化向量数据库
     admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
     
     # 设置测试用户信息
@@ -177,13 +196,10 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     
     if not redis_db.get_key(test_uid):
         redis_db.create_key(test_uid, empty_value)
-    else:
-        redis_db.update_key(test_uid, empty_value)
-    
-    # 使用不同模型配置创建并测试agent
-    model_configs = []
     
     # 根据指定的模型选择测试配置
+    model_configs = []
+    
     if not models_to_test or 'all' in models_to_test or 'qwen' in models_to_test:
         model_configs.append({"name": "qwen-local", "llm": "qwen", "core_llm": "qwen"})
     
@@ -195,7 +211,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
     
     # 测试每一种模型配置
     for config in model_configs:
-        print(f"\n测试配置: {config['name']}")
+        logger.info(f"测试配置: {config['name']}")
         global_timer.reset()
         
         # 获取模型实例
@@ -210,17 +226,17 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 main_database=admission_scores_database
             )
         
-        # 记录测试总耗时
+        # 记录测试总耗时和每个请求的处理时间
         total_test_start_time = time.time()
-        total_processing_times = []
+        request_times = []  # 存储每个请求的实际处理时间
         history = []
-# 测试每一个提示
+        
+        # 测试每一个提示
         for i, prompt in enumerate(test_prompts):
-            print(f"处理提示 {i+1}/{len(test_prompts)}: {prompt[:50]}...")
+            logger.info(f"处理提示 {i+1}/{len(test_prompts)}: {prompt[:50]}...")
             
             # 根据是否使用历史构造输入
             if with_history:
-                
                 # 使用历史记录调用agent
                 _input = {
                     "messages": concat_history_and_content(history, prompt),
@@ -237,8 +253,8 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             # 使用LangChain callback追踪token使用
             token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
             
-            # 测量整个prompt处理时间
-            start_time = time.time()
+            # 直接测量整个请求的处理时间
+            request_start_time = time.time()
             
             # 使用OpenAI回调跟踪token使用量
             try:
@@ -257,28 +273,44 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                         history.append({response_content: "1"})  # AI消息
                         
                         # 限制历史长度，避免过长
-                        if len(history) > 40:  # 保留最近的4轮对话
+                        if len(history) > 40:  # 保留最近的对话
                             history = history[-40:]
             except Exception as e:
-                print(f"处理提示时出错: {e}")
+                logger.error(f"处理提示时出错: {e}")
                 
-            # 计算处理时间
-            processing_time = time.time() - start_time
-            total_processing_times.append(processing_time)
+            # 计算实际请求处理时间并记录
+            request_processing_time = time.time() - request_start_time
+            request_times.append(request_processing_time)
             
-            print(f"  提示处理完成，耗时: {processing_time:.2f}秒")
-            print(f"  Token使用: 输入={token_usage['prompt_tokens']}, 输出={token_usage['completion_tokens']}, 总计={token_usage['total_tokens']}")
+            logger.info(f"  提示处理完成，耗时: {request_processing_time:.2f}秒")
         
-        
+        # 计算总测试时间
         total_test_time = time.time() - total_test_start_time
         
-        # 打印详细报告
-        print("\n===== 节点性能详细报告 =====")
+        # 计算请求时间的关键统计数据
+        request_time_stats = {}
+        if request_times:
+            request_time_stats = {
+                "mean": statistics.mean(request_times),
+                "median": statistics.median(request_times),
+                "min": min(request_times),
+                "max": max(request_times),
+                "std_dev": statistics.stdev(request_times) if len(request_times) > 1 else 0
+            }
+        else:
+            request_time_stats = {
+                "mean": 0,
+                "median": 0,
+                "min": 0,
+                "max": 0,
+                "std_dev": 0
+            }
         
-        # 获取统计数据
+        # 获取统计数据用于报告
         stats = global_timer.get_stats()
         summary = stats.pop("_summary_", {})
         total_time = summary.get('total_time', 1)
+        
         # 按总时间排序
         sorted_stats = sorted(
             [(name, data) for name, data in stats.items()],
@@ -291,6 +323,8 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             "agent_node": 0.0,
             "其他节点": 0.0,
             "LLM调用": 0.0,
+            "数据库操作": 0.0,
+            "重排序操作": 0.0,
             "其他操作": 0.0
         }
 
@@ -303,8 +337,10 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         
         node_counts = defaultdict(int)
         llm_calls = []
+        db_operations = []
+        rerank_operations = []
         
-                # 修改统计逻辑
+        # 统计分类逻辑
         for name, data in sorted_stats:
             if name == "agent_node":
                 node_times["agent_node"] += data.get('total', 0)
@@ -312,11 +348,18 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             elif name.endswith("node") or name == "university_score_subject_requirement_criteria_func":
                 node_times["其他节点"] += data.get('total', 0)
                 node_counts["其他节点"] += data.get('calls', 0)
-            elif name.startswith("llm_call_") or name.startswith("create_"):
-                # 收集所有LLM调用相关数据
+            elif name.startswith("llm_call_"):
                 node_times["LLM调用"] += data.get('total', 0)
                 node_counts["LLM调用"] += data.get('calls', 0)
                 llm_calls.append((name, data))
+            elif name in ["search_with_filters", "search_without_segmentation"]:
+                node_times["数据库操作"] += data.get('total', 0)
+                node_counts["数据库操作"] += data.get('calls', 0)
+                db_operations.append((name, data))
+            elif name == "rerank":
+                node_times["重排序操作"] += data.get('total', 0)
+                node_counts["重排序操作"] += data.get('calls', 0)
+                rerank_operations.append((name, data))
             else:
                 node_times["其他操作"] += data.get('total', 0)
                 node_counts["其他操作"] += data.get('calls', 0)
@@ -327,53 +370,11 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
             llm_call_stats["总调用时间"] = node_times["LLM调用"]
             llm_call_stats["平均调用时间"] = node_times["LLM调用"] / node_counts["LLM调用"] if node_counts["LLM调用"] > 0 else 0
             llm_call_stats["占总时间比例"] = (node_times["LLM调用"] / total_time * 100) if total_time > 0 else 0
-            
-        # 打印总体摘要
-        print("\n===== 总体性能摘要 =====")
-        print(f"测试提示数: {len(test_prompts)}")
-        print(f"总测试时间: {total_test_time:.2f}秒")
-        avg_processing_time = sum(total_processing_times) / len(total_processing_times) if total_processing_times else 0
-        print(f"请求平均处理时间: {avg_processing_time:.2f}秒")
-        
-        # 增强输出报告部分
-        print("\n===== 节点时间详细统计 =====")
-        print(f"请求平均处理时间: {avg_processing_time:.4f}秒")
-        print(f"AI回答节点平均时间: {node_times['agent_node'] / node_counts['agent_node'] if node_counts['agent_node'] else 0:.4f}秒")
-        print(f"其他节点总平均时间: {node_times['其他节点'] :.4f}秒")
-        print(f"LLM调用平均时间: {llm_call_stats['平均调用时间']:.4f}秒/次")
-        print("\n各节点平均用时与占比:")
-        total_time = summary.get('total_time', 1)
-        
-        # 收集所有节点数据进行排序
-        node_avg_times = []
-        for name, data in sorted_stats:
-            avg_time = data.get('avg', 0)
-            calls = data.get('calls', 0)
-            total = data.get('total', 0)
-            percent = (total / total_time * 100) if total_time else 0
-            node_avg_times.append((name, avg_time, percent, calls, total))
-        
-        # 按平均时间排序
-        node_avg_times.sort(key=lambda x: x[1], reverse=True)
-        
-        for name, avg, percent, calls, total in node_avg_times:
-            print(f"  {name} - 平均: {avg:.4f}秒, 占比: {percent:.2f}%, 调用次数: {calls}, 总时间: {total:.4f}秒")
 
-        print("\n===== LLM调用详细统计 =====")
-        sorted_llm_calls = sorted(llm_calls, key=lambda x: x[1].get('total', 0), reverse=True)
-
-        for name, data in sorted_llm_calls:
-            display_name = LLM_NAME_MAPPING.get(name, name)
-            calls = data.get('calls', 0)
-            total = data.get('total', 0)
-            avg = total / calls if calls else 0
-            percent = (total / node_times["LLM调用"] * 100) if node_times["LLM调用"] > 0 else 0
-            print(f"  {name}: 调用 {calls}次, 总计 {total:.4f}秒, 平均 {avg:.4f}秒/次, 占LLM总时间 {percent:.2f}%") 
-            
+        # 生成并保存报告
         if save_report:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             history_tag = "_with_history" if with_history else ""
-            # 使用中文模型名称
             model_name_zh = MODEL_NAME_MAPPING.get(config['name'], config['name'])
             filename = f"node_speed_test_{model_name_zh}{history_tag}_{timestamp}.txt"
             
@@ -382,8 +383,24 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 f.write(f"指标\t值\n")
                 f.write(f"测试模型\t{model_name_zh}\n")
                 f.write(f"使用历史对话\t{'是' if with_history else '否'}\n")
-                f.write(f"请求平均处理时间\t{avg_processing_time:.2f}秒\n")
-                # 计算AI回答节点平均时间
+                f.write(f"测试样本数量\t{test_count}\n")
+                
+                # 请求处理时间统计
+                f.write(f"\n请求处理时间统计 (秒)\n")
+                f.write(f"平均时间\t{request_time_stats['mean']:.4f}\n")
+                f.write(f"中位数时间\t{request_time_stats['median']:.4f}\n")
+                f.write(f"最小时间\t{request_time_stats['min']:.4f}\n")
+                f.write(f"最大时间\t{request_time_stats['max']:.4f}\n")
+                f.write(f"标准差\t{request_time_stats['std_dev']:.4f}\n")
+                
+                # 添加请求处理时间详情
+                f.write(f"\n请求处理时间详情 (秒)\n")
+                for i, time_value in enumerate(request_times):
+                    f.write(f"请求 {i+1}\t{time_value:.4f}\n")
+                    
+                # 2. 数据库操作详细统计
+                f.write(f"\n数据库操作详细统计\t平均调用次数\t平均时间 (秒/次)\t占数据库总时间 (%)\n")
+                db_stats = {}
                 ai_response_time = 0
                 ai_response_calls = 0
                 for name, data in sorted_stats:
@@ -391,17 +408,46 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                         ai_response_time = data.get('avg', 0)
                         ai_response_calls = data.get('calls', 0)
                         break
+                for name, data in db_operations:
+                    display_name = DB_RERANK_NAME_MAPPING.get(name, name)
+                    calls = data.get('calls', 0)
+                    avg_calls = calls / test_count  # 平均每个提示调用次数
+                    total = data.get('total', 0)
+                    avg_time = data.get('avg', 0)
+                    percent = (total / node_times["数据库操作"] * 100) if node_times["数据库操作"] > 0 else 0
+                    db_stats[display_name] = (avg_calls, avg_time, percent)
                 
-                f.write(f"AI回答节点平均时间\t{ai_response_time:.4f}秒\n")
+                sorted_db_stats = sorted(db_stats.items(), key=lambda x: x[1][2], reverse=True)
+                for name, (avg_calls, avg_time, percent) in sorted_db_stats:
+                    f.write(f"{name}\t{avg_calls:.2f}\t{avg_time:.4f}\t{percent:.2f}\n")
+                
+                # 3. 重排序操作详细统计
+                f.write(f"\n重排序操作详细统计\t平均调用次数\t平均时间 (秒/次)\t占重排序总时间 (%)\n")
+                rerank_stats = {}
+                for name, data in rerank_operations:
+                    display_name = DB_RERANK_NAME_MAPPING.get(name, name)
+                    calls = data.get('calls', 0)
+                    avg_calls = calls / test_count  # 平均每个提示调用次数
+                    total = data.get('total', 0)
+                    avg_time = data.get('avg', 0)
+                    percent = (total / node_times["重排序操作"] * 100) if node_times["重排序操作"] > 0 else 0
+                    rerank_stats[display_name] = (avg_calls, avg_time, percent)
+
+                sorted_rerank_stats = sorted(rerank_stats.items(), key=lambda x: x[1][2], reverse=True)
+                for name, (avg_calls, avg_time, percent) in sorted_rerank_stats:
+                    f.write(f"{name}\t{avg_calls:.2f}\t{avg_time:.4f}\t{percent:.2f}\n")
+
+                # 4. 节点时间统计
+                f.write(f"\nAI回答节点平均时间\t{ai_response_time:.4f}秒\n")
                 f.write(f"LLM调用平均时间\t{llm_call_stats['平均调用时间']:.4f}秒/次\n")
                 
-                # 2. 节点用时统计
+                # 5. 节点用时统计
                 f.write(f"\n节点用时\t平均时间 (秒)\n")
                 
                 # 收集所有节点数据
                 node_stats = {}
                 for name, data in sorted_stats:
-                    if name.endswith("_node") :
+                    if name.endswith("_node"):
                         node_name = name
                         if node_name == "security_check_node":
                             node_name = "安全检查节点"  
@@ -431,23 +477,24 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 for node_name, avg_time in sorted_nodes:
                     f.write(f"{node_name}\t{avg_time:.4f}\n")
                 
-                # 3. LLM调用详细统计
+                # 6. LLM调用详细统计
                 f.write(f"\nLLM调用详细统计\t平均调用次数\t平均时间 (秒/次)\t占LLM总时间 (%)\n")
                 
                 llm_stats = {}
-                test_count = len(test_prompts)
                 
                 # 收集和处理LLM调用统计
-                for name, data in sorted_llm_calls:
-                    display_name = LLM_NAME_MAPPING.get(name, name)
+                for name, data in sorted(llm_calls, key=lambda x: x[1].get('total', 0), reverse=True):
+                    # 只处理非create类的调用
+                    if not name.startswith("create_"):
+                        display_name = LLM_NAME_MAPPING.get(name, name)
+                            
+                        calls = data.get('calls', 0)
+                        avg_calls = calls / test_count  # 平均每个提示调用次数
+                        total = data.get('total', 0)
+                        avg_time = data.get('avg', 0)
+                        percent = (total / node_times["LLM调用"] * 100) if node_times["LLM调用"] > 0 else 0
                         
-                    calls = data.get('calls', 0)
-                    avg_calls = calls / test_count  # 平均每个提示调用次数
-                    total = data.get('total', 0)
-                    avg_time = data.get('avg', 0)
-                    percent = (total / node_times["LLM调用"] * 100) if node_times["LLM调用"] > 0 else 0
-                    
-                    llm_stats[display_name] = (avg_calls, avg_time, percent)
+                        llm_stats[display_name] = (avg_calls, avg_time, percent)
                 
                 # 按占总时间百分比降序排序
                 sorted_llm_stats = sorted(llm_stats.items(), key=lambda x: x[1][2], reverse=True)
@@ -455,8 +502,112 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                 for name, (avg_calls, avg_time, percent) in sorted_llm_stats:
                     f.write(f"{name}\t{avg_calls:.2f}\t{avg_time:.4f}\t{percent:.2f}\n")
                 
-            print(f"报告已保存至: {filename}")
-        # ...existing code...
+                # 7. search_with_filters详细分析
+                f.write(f"\nsearch_with_filters详细用时分析\t平均时间 (秒)\t占总时间 (%)\t平均调用次数\n")
+                search_with_filters_details = {}
+                
+                # 查找search_with_filters的总时间
+                swf_total = 0
+                for name, data in sorted_stats:
+                    if name == "search_with_filters":
+                        swf_total = data.get('total', 0)
+                        break
+                
+                for name, data in sorted_stats:
+                    if name.startswith("search_with_filters_"):
+                        # 使用中文映射名称
+                        display_name = SEARCH_STEP_MAPPING.get(name, name)
+                        avg_time = data.get('avg', 0)
+                        total = data.get('total', 0)
+                        calls = data.get('calls', 0)
+                        avg_calls = calls / test_count  # 平均每个提示的调用次数
+                        percent = (total / swf_total * 100) if swf_total > 0 else 0
+                        search_with_filters_details[display_name] = (avg_time, percent, avg_calls)
+                
+                # 按时间占比排序
+                sorted_details = sorted(search_with_filters_details.items(), key=lambda x: x[1][1], reverse=True)
+                for name, (avg_time, percent, avg_calls) in sorted_details:
+                    f.write(f"{name}\t{avg_time:.4f}\t{percent:.2f}\t{avg_calls:.2f}\n")
+                
+                # 8. search_without_segmentation详细分析
+                f.write(f"\nsearch_without_segmentation详细用时分析\t平均时间 (秒)\t占总时间 (%)\t平均调用次数\n")
+                search_without_segmentation_details = {}
+                
+                # 查找search_without_segmentation的总时间
+                sws_total = 0
+                for name, data in sorted_stats:
+                    if name == "search_without_segmentation":
+                        sws_total = data.get('total', 0)
+                        break
+                
+                for name, data in sorted_stats:
+                    if name.startswith("search_without_segmentation_"):
+                        # 使用中文映射名称
+                        display_name = SEARCH_STEP_MAPPING.get(name, name)
+                        avg_time = data.get('avg', 0)
+                        total = data.get('total', 0)
+                        calls = data.get('calls', 0)
+                        avg_calls = calls / test_count  # 平均每个提示的调用次数
+                        percent = (total / sws_total * 100) if sws_total > 0 else 0
+                        search_without_segmentation_details[display_name] = (avg_time, percent, avg_calls)
+                
+                # 按时间占比排序
+                sorted_details = sorted(search_without_segmentation_details.items(), key=lambda x: x[1][1], reverse=True)
+                for name, (avg_time, percent, avg_calls) in sorted_details:
+                    f.write(f"{name}\t{avg_time:.4f}\t{percent:.2f}\t{avg_calls:.2f}\n")
+                
+                # 9. 向量计算等待时间统计
+                f.write(f"\n向量计算等待时间统计\t平均时间 (秒)\t平均调用次数\t占总节点时间比例 (%)\n")
+                embedding_wait_stats = {}
+                
+                for name, data in sorted_stats:
+                    if name in [
+                        "designed_retriever_embeddings_wait",
+                        "combined_retriever_embeddings_wait", 
+                        "university_score_retriever_embeddings_wait"
+                    ]:
+                        # 使用中文映射名称
+                        display_name = EMBEDDING_WAIT_MAPPING.get(name, name)
+                        avg_time = data.get('avg', 0)
+                        total = data.get('total', 0)
+                        calls = data.get('calls', 0)
+                        avg_calls = calls / test_count  # 平均每个提示的调用次数
+                        percent = (total / total_time * 100) if total_time > 0 else 0
+                        embedding_wait_stats[display_name] = (avg_time, avg_calls, percent)
+                
+                # 按时间占比排序
+                sorted_embedding_wait = sorted(embedding_wait_stats.items(), key=lambda x: x[1][2], reverse=True)
+                for name, (avg_time, avg_calls, percent) in sorted_embedding_wait:
+                    f.write(f"{name}\t{avg_time:.4f}\t{avg_calls:.2f}\t{percent:.2f}\n")
+                
+                # 10. 向量化搜索函数统计
+                f.write(f"\n向量化搜索函数统计\t平均时间 (秒)\t平均调用次数\t占总搜索时间比例 (%)\n")
+                vectorized_search_stats = {}
+                
+                # 计算所有搜索函数总时间
+                total_search_time = 0
+                for name, data in sorted_stats:
+                    if name in ["search_with_filters", "search_without_segmentation", 
+                                "search_with_filters_vectorized", "search_without_segmentation_vectorized"]:
+                        total_search_time += data.get('total', 0)
+                
+                for name, data in sorted_stats:
+                    if name in ["search_with_filters_vectorized", "search_without_segmentation_vectorized"]:
+                        display_name = DB_RERANK_NAME_MAPPING.get(name, name)
+                        avg_time = data.get('avg', 0)
+                        total = data.get('total', 0)
+                        calls = data.get('calls', 0)
+                        avg_calls = calls / test_count  # 平均每个提示的调用次数
+                        percent = (total / total_search_time * 100) if total_search_time > 0 else 0
+                        vectorized_search_stats[display_name] = (avg_time, avg_calls, percent)
+                
+                # 按时间占比排序
+                sorted_vectorized_search = sorted(vectorized_search_stats.items(), key=lambda x: x[1][2], reverse=True)
+                for name, (avg_time, avg_calls, percent) in sorted_vectorized_search:
+                    f.write(f"{name}\t{avg_time:.4f}\t{avg_calls:.2f}\t{percent:.2f}\n")
+                    
+            logger.info(f"报告已保存至: {filename}")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='测试高考LLM模型节点性能')

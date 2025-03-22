@@ -247,7 +247,7 @@ def create_gaokao_agent(
         return {"messages": [], "user_input":user_input}
     
     @time_this("state_trace_node")
-    async def state_trace_node(state: agentState,writer: StreamWriter):
+    async def state_trace_node(state: agentState, writer: StreamWriter):
         """
         状态追踪节点：负责在rewrite前提取和检测各类字段
         只使用filter_generator和intercept_generator进行LLM调用，其余逻辑基于提取的字段进行
@@ -277,6 +277,21 @@ def create_gaokao_agent(
         # 4. 更新提取的所有字段到Redis
         fields_to_update = {}
         
+        # 初始化embedding_tasks，避免"referenced before assignment"错误
+        embedding_tasks = []
+                
+        # 8. 保存其他查询信息（偏好）
+        if fields["query_text"]:
+            # 原有代码保留
+            query_texts = []
+            for text, weight in fields["query_text"]:
+                query_texts.append(f"{text},{weight}")
+            fields_to_update["preferences"] = " ".join(query_texts)
+            
+            # 添加偏好关键词任务
+            for idx, (text, weight) in enumerate(fields["query_text"]):
+                embedding_tasks.append((f"preference_{idx}", text, weight))
+        
         # 更新学校信息
         if fields["school"]:
             fields_to_update["school"] = fields["school"]
@@ -284,6 +299,8 @@ def create_gaokao_agent(
         # 更新专业信息
         if fields["major"]:
             fields_to_update["major"] = fields["major"]
+            # 添加专业作为最高权重的任务
+            embedding_tasks.append(("major", fields["major"], 2.0))
         
         # 更新年份信息
         if fields["year"]:
@@ -295,30 +312,32 @@ def create_gaokao_agent(
                 fields_to_update["province_id"] = str(fields["province_id"])
             else:
                 fields_to_update["province_id"] = fields["province_id"]
-        else:
-            pass
         
-        # 6. 校验并更新分数信息
+        # 6. 校验并更新分数信息 - 改进处理逻辑
         if fields["score"]:
             try:
-                score_int = int(fields["score"])
-                province_str = redis_accessor.get_field("province_id") or "0"
-                try:
-                    province_int = int(province_str)
-                except Exception:
-                    province_int = 0
-                    
-                if not check_score_valid(score_int, province_int):
-                    info_msgs += ";分数信息非法"
+                # 处理可能的多种分数格式
+                score_str = str(fields["score"])
+                # 去掉可能的非数字字符
+                score_str = ''.join(c for c in score_str if c.isdigit())
+                if score_str:  # 确保提取出的字符串不为空
+                    score_int = int(score_str)
+                    province_str = redis_accessor.get_field("province_id") or "0"
+                    try:
+                        province_int = int(province_str)
+                    except Exception:
+                        province_int = 0
+                        
+                    if not check_score_valid(score_int, province_int):
+                        info_msgs += ";分数信息非法"
+                    else:
+                        fields_to_update["score"] = str(score_int)
+                        if check_score_low(score_int, province_int):
+                            info_msgs += ";分数过低"
                 else:
-                    fields_to_update["score"] = str(score_int)
-                    if check_score_low(score_int, province_int):
-                        info_msgs += ";分数过低"
+                    print("无法从分数字符串中提取有效数字")
             except Exception as e:
                 print(f"分数校验错误: {e}")
-        else:
-            # 如果没有提取到分数信息，添加提示信息
-            pass
         
         # 7. 校验并更新选科信息
         if fields["subjects"]:
@@ -333,18 +352,16 @@ def create_gaokao_agent(
                 info_msgs += ";选考信息非法"
             else:
                 fields_to_update["elective_subjects"] = ",".join(subjects_list)
-        else:
-            pass
-        
-        # 8. 保存其他查询信息（偏好）
-        if fields["query_text"]:
-            query_texts = []
-            for text, weight in fields["query_text"]:
-                query_texts.append(f"{text},{weight}")
-            fields_to_update["preferences"] = " ".join(query_texts)
-        
+                
         # 一次性更新所有字段
         redis_accessor.update_multiple_fields(fields_to_update)
+        
+        # 启动异步计算 (即使embedding_tasks为空也安全调用)
+        if embedding_tasks:
+            print(f"启动异步向量计算，任务数: {len(embedding_tasks)}")
+        else:
+            print("没有需要计算的向量任务")
+        redis_accessor.start_async_embedding_calculation(embedding_tasks)
         
         # 9. 检查所有必要字段
         required_keys = ["score", "province_id", "elective_subjects"]
@@ -357,7 +374,7 @@ def create_gaokao_agent(
             info_msgs += ";缺少分数信息"
         if "elective_subjects" in missing_keys:
             info_msgs += ";缺少选考信息"
-
+    
         intercept_result = "否"  # 默认不拦截
         # 10. 检查是否需要重写
         if not fields["school"] and not fields["major"] and not fields["year"] and not fields["province_id"] and not fields["score"] and not fields["subjects"]:
@@ -716,7 +733,7 @@ def create_gaokao_agent(
         score = int(score_str) if score_str and score_str.isdigit() else None
         province = int(province_str) if province_str and province_str.isdigit() else None
         
-        # 健壮的选科解析逻辑
+        # 处理选科信息
         subjects = []
         if subjects_str:
             if subjects_str.strip().startswith('[') and subjects_str.strip().endswith(']'):
@@ -728,87 +745,94 @@ def create_gaokao_agent(
                 subjects = [s.strip() for s in subjects_str.split(',')]
                 subjects = [s for s in subjects if s]  # 过滤空字符串
             else:
-                # 单个选科的情况
                 subjects = [subjects_str.strip()] if subjects_str.strip() else []
         
-        print("从 redis 获取到关键词：score=%s, province=%s, subjects=%s" % (score, province, subjects))
-        
-        # 本次用户输入
-        user_input = state["messages"][-1].content
-        
-        # 从Redis获取学校和专业信息
-        major = redis_accessor.get_field("major")
-        
-        query_text_list = []
-        preferences = redis_accessor.get_field("preferences")
-        if preferences and preferences != "无":
-            # 解析preferences字符串，格式为"文本,权重"，多组之间用空格分隔
-            preference_items = preferences.split()  # 用空格分隔多组
-            for item in preference_items:
-                if "," in item:  # 检查是否包含逗号分隔的权重
-                    parts = item.split(",")
-                    if len(parts) == 2:
-                        query_text, weight_str = parts
-                        try:
-                            weight = float(weight_str)
-                            query_text_list.append((query_text, weight))
-                        except ValueError:
-                            # 权重解析失败时使用默认权重
-                            print(f"解析权重失败: {item}，使用默认权重1.0")
-                            query_text_list.append((query_text, 1.0))
-                else:
-                    # 没有指定权重时使用默认权重
-                    print(f"偏好没有指定权重: {item}，使用默认权重1.0")
-                    query_text_list.append((item, 1.0))
-        if major:
-            query_text_list.append((major, 2.0))
-        
-        # year 字段优先从Redis获取，如果没有则使用默认值
+        print(f"从 redis 获取到关键词：score={score}, province={province}, subjects={subjects}")        
         year_str = redis_accessor.get_field("year")
-        year = int(year_str) if year_str and year_str.isdigit() else 2024  # 默认年份
+        year = int(year_str) if year_str and year_str.isdigit() else 2024
         
-        # 首先调用 search_with_filters
-        retriever_dict = db_manager.search_with_filters(year, province, score, query_text_list, subjects, top_k=30)
-        print("search_with_filters result:", retriever_dict)
+        # 定义空的查询列表和向量化查询列表
+        query_text_list = []
+        vectorized_query_text_list = []
         
-        # 检查 search_with_filters 返回的分层结果是否均为空（使用分层 keys："可冲击", "较稳妥", "可保底"）
-        if (isinstance(retriever_dict, dict)
-            and any(len(retriever_dict.get(seg, [])) == 0 for seg in ["可冲击", "较稳妥", "可保底"])):
-            print("分层搜索结果为空，调用 search_without_segmentation")
-            # 调用新实现的 search_without_segmentation，不进行分层
-            overall_results = db_manager.search_without_segmentation(year, province, score, query_text_list, subjects, top_k=30)
-            # 保留9个结果，调用 rerank 排序（以列表形式调用）
+        # 获取向量嵌入，等待完成
+        with time_block("designed_retriever_embeddings_wait"):
+            embedding_status = redis_accessor.check_embedding_status()
+            if embedding_status in ["pending", "processing", "completed"]:
+                print("检测到向量计算任务，等待完成...")
+                embeddings_data = redis_accessor.get_embeddings()
+                
+                if embeddings_data:
+                    print(f"成功获取 {len(embeddings_data)} 个预计算向量")
+                    # 构建向量化查询列表
+                    for text, weight, vector in embeddings_data:
+                        query_text_list.append((text, weight))
+                        vectorized_query_text_list.append((vector, weight))
+        
+        # 使用向量化搜索，即使向量为空
+        print("使用向量化搜索方法")
+        retriever_dict = db_manager.search_with_filters_vectorized(
+            year, province, score, vectorized_query_text_list, subjects, top_k=30
+        )
+        
+        # 其余代码保持不变
+        print("search_with_filters_vectorized result:", retriever_dict)
+        
+        # 检查搜索结果是否为空
+        if (isinstance(retriever_dict, dict) and
+            any(len(retriever_dict.get(seg, [])) == 0 for seg in ["可冲击", "较稳妥", "可保底"])):
+            print("分层搜索结果为空，使用备选搜索")
+            
+            # 使用向量化备选搜索，即使向量为空
+            print("使用向量化备选搜索")
+            overall_results = db_manager.search_without_segmentation_vectorized(
+                year, province, score, vectorized_query_text_list, subjects, top_k=30
+            )
+                
             if query_text_list is None or len(query_text_list) == 0:
-                query_text = "大学"
+                # 当查询文本为空时，跳过重排序直接使用原始结果
+                print("查询文本为空，备用搜索跳过重排序")
+                final_results = overall_results[:9]  # 直接取前9个结果
             else:
+                # 有查询文本时进行重排序
                 query_text = " ".join([text for text, _ in query_text_list])
-            reranker = CustomReranker()
-            rerank_results = reranker.rerank(query_text, overall_results, top_k=9)
-            final_results = [r for r, _ in rerank_results]
+                print(f"备用搜索使用查询文本进行重排序: '{query_text}'")
+                reranker = CustomReranker()
+                rerank_results = reranker.rerank(query_text, overall_results, top_k=9)
+                final_results = [r for r, _ in rerank_results]
+            
+            # 关闭数据库连接并返回结果
             db_manager.close()
             last_message = state["messages"][-1]
             last_message.additional_kwargs["retriever"] = "高分/低分定制"
-            # 每个志愿开头加上 "第i志愿: "，并返回
+            
+            # 每个志愿开头加上编号
             for i, r in enumerate(final_results):
                 final_results[i] = f"第{i+1}志愿: {r}"
+                
             return {
                 "messages": [
                     SystemMessage(content="\n".join(final_results))
                 ]
             }
         
-        # 原有逻辑处理分层数据
-        if query_text_list is None or len(query_text_list) == 0:
-            query_text = "大学"
-        else:
-            query_text = " ".join([text for text, _ in query_text_list])
-        reranker = CustomReranker()
+        # 处理正常分层结果
         rerank_dict = {}
         for seg in ["可冲击", "较稳妥", "可保底"]:
             items = retriever_dict.get(seg, [])
-            results = reranker.rerank(query_text, items, top_k=5)
-            rerank_dict[seg] = results
+            
+            if query_text_list is None or len(query_text_list) == 0:
+                # 当查询文本为空时，跳过重排序直接使用原始结果
+                print(f"查询文本为空，跳过{seg}的重排序")
+                rerank_dict[seg] = [(item, 1.0) for item in items]  # 保持一致的格式
+            else:
+                # 有查询文本时进行重排序
+                query_text = " ".join([text for text, _ in query_text_list])
+                print(f"使用查询文本进行{seg}重排序: '{query_text}'")
+                reranker = CustomReranker()
+                rerank_dict[seg] = reranker.rerank(query_text, items, top_k=5)
         
+        # 生成最终结果
         final_output = {"可冲击": [], "较稳妥": [], "可保底": []}
         for seg in ["可冲击", "较稳妥", "可保底"]:
             for r, _sc in rerank_dict[seg]:
@@ -833,8 +857,10 @@ def create_gaokao_agent(
             else:
                 label = "【可保底】"
             volunteer_list.append(f"第{i+1}志愿: {label}{item} ")
+        
         print("重排序后志愿列表:", volunteer_list)
         db_manager.close()
+        
         return {
             "messages": [
                 SystemMessage(content="\n".join(volunteer_list))
@@ -851,13 +877,13 @@ def create_gaokao_agent(
         private_info = state["private_info"]
         last_message = state["messages"][-1]
     
-        # 首先检查additional_kwargs中的info字段，避免重复检测
+        # 检查additional_kwargs中的info字段
         if last_message.additional_kwargs.get("info"):
             info = last_message.additional_kwargs.get("info")
             if "分数信息非法" in info or "选考信息非法" in info:
                 return {"messages": [last_message]}
                 
-        # 使用RedisAccessor获取已经存储的信息
+        # 使用RedisAccessor获取存储的信息
         redis_accessor = RedisAccessor(private_info)
         
         # 获取学校和专业信息
@@ -873,7 +899,6 @@ def create_gaokao_agent(
                 province_int = int(province_id)
                 province = get_province_name(province_int)
             except Exception:
-                # 如果province_id不是整数，可能是省份名称
                 province = province_id
                 
         # 如果未提供年份，使用当前年份
@@ -894,15 +919,32 @@ def create_gaokao_agent(
             
         # 确保年份为字符串类型
         year_str = str(year) if year else None
+        
+        # 初始化空向量列表
+        vectorized_query_text_list = []
+        
+        # 获取向量嵌入
+        with time_block("combined_retriever_embeddings_wait"):
+            embedding_status = redis_accessor.check_embedding_status()
+            if embedding_status in ["pending", "processing", "completed"]:
+                print("检测到向量计算任务，等待完成...")
+                embeddings_data = redis_accessor.get_embeddings()
+                
+                if embeddings_data:
+                    print(f"成功获取 {len(embeddings_data)} 个预计算向量")
+                    # 准备向量化查询列表
+                    for text, weight, vector in embeddings_data:
+                        vectorized_query_text_list.append((vector, weight))
     
         if university:
-            # 使用合并查询方法获取结果
-            combined_results = db_manager.search_combined_info(
+            # 始终使用向量化搜索，即使向量为空
+            print("使用向量化综合查询")
+            combined_results = db_manager.search_combined_info_vectorized(
                 year=year_str,
                 university=university,
+                vectorized_query_texts=vectorized_query_text_list,
                 major=major,
                 province=province,
-                other_info=None,
                 top_k=10
             )
             
@@ -943,16 +985,14 @@ def create_gaokao_agent(
         user_input = state["messages"][-1].content
         private_info = state["private_info"]
         last_message = state["messages"][-1]
-
-        # 首先检查additional_kwargs中的info字段，避免重复检测
+    
+        # 检查info字段
         if last_message.additional_kwargs.get("info"):
             info = last_message.additional_kwargs.get("info")
-            if "分数信息非法" in info:
-                return {"messages": [last_message]}
-            if "选考信息非法" in info:
+            if "分数信息非法" in info or "选考信息非法" in info:
                 return {"messages": [last_message]}
                 
-        # 使用RedisAccessor获取已经存储的信息
+        # 从Redis获取信息
         redis_accessor = RedisAccessor(private_info)
         
         # 获取学校和专业信息
@@ -968,74 +1008,72 @@ def create_gaokao_agent(
                 province_int = int(province_id)
                 province = get_province_name(province_int)
             except Exception:
-                # 如果province_id不是整数，可能是省份名称
                 province = province_id
                 
         # 如果未提供年份，使用当前年份
         if not year or year == "无":
             year = "2024"  # 默认年份为字符串形式
-
+    
         print("以下是选科/分数线查询条件：")
         print("university:", university)
         print("major:", major)
         print("year:", year)
         print("province:", province)
     
-        # 处理大学名称和专业名称为"无"的情况
+        # 处理学校和专业名称
         if university == "无":
             university = None
         if major == "无":
             major = None
             
-        # 确保年份为字符串类型，保持与postgresManager中期望的类型一致
+        # 确保年份为字符串类型
         year_str = str(year) if year else None
     
+        # 初始化变量
         score_results = None
         subject_results = None
+        vectorized_query_text_list = []
+        
+        # 获取向量嵌入
+        with time_block("university_score_retriever_embeddings_wait"):
+            embedding_status = redis_accessor.check_embedding_status()
+            if embedding_status in ["pending", "processing", "completed"]:
+                print("检测到向量计算任务，等待完成...")
+                embeddings_data = redis_accessor.get_embeddings()
+                
+                if embeddings_data:
+                    print(f"成功获取 {len(embeddings_data)} 个预计算向量")
+                    # 准备向量化查询列表
+                    for text, weight, vector in embeddings_data:
+                        vectorized_query_text_list.append((vector, weight))
+    
         if university:
             if type == 'university_score':
-                score_results = db_manager.search_university_scores(
-                    year=year_str,  # 使用字符串类型的年份
+                # 始终使用向量化搜索，即使向量为空
+                print("使用向量化分数线查询")
+                score_results = db_manager.search_university_scores_vectorized(
+                    year=year_str,
                     university=university,
+                    vectorized_query_texts=vectorized_query_text_list,
                     major=major,
                     province=province,
-                    other_info=None,  # 忽略其他信息
                     top_k=10
                 )
                 header = f"为您查询到{university}，{year}年，{major or ''}专业的分数线信息："
+            
             elif type == 'subject_requirement':
-                subject_results = db_manager.search_subject_requirement(
-                    year=year_str,  # 使用字符串类型的年份
+                # 始终使用向量化搜索，即使向量为空
+                print("使用向量化选科要求查询")
+                subject_results = db_manager.search_subject_requirement_vectorized(
+                    year=year_str,
                     university=university,
+                    vectorized_query_texts=vectorized_query_text_list,
                     major=major,
                     province=province,
-                    other_info=None,  # 忽略其他信息
                     top_k=10
                 )
                 header = f"为您查询到{university}，{year}年，{major or ''}专业的选科要求信息："
-            elif type == 'combined':
-                # 同时查询分数线和选科要求
-                score_results = db_manager.search_university_scores(
-                    year=year_str, 
-                    university=university, 
-                    major=major,
-                    province=province, 
-                    other_info=None, 
-                    top_k=10
-                )
-                
-                subject_results = db_manager.search_subject_requirement(
-                    year=year_str, 
-                    university=university, 
-                    major=major,
-                    province=province, 
-                    other_info=None, 
-                    top_k=10
-                )
-                
-                # 组合结果
-                header = f"为您查询到{university}，{year}年，{major or ''}专业的信息："
-                 
+             
             content_lines = [header]
             # 先添加分数线信息
             content_lines.append("## 分数线信息：")
