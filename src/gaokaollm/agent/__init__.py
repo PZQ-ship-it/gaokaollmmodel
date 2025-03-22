@@ -712,7 +712,20 @@ def create_gaokao_agent(
                         open_question_classification_classifier_res = await open_question_classification_classifier.ainvoke({"user_input": user_input})
                     print("open_question_classification_classifier_res:", open_question_classification_classifier_res)
                     if open_question_classification_classifier_res == "1":
-                        pass
+                        if last_message.additional_kwargs.get("info"):
+                            pass
+                        else:
+                            # 如果没有info字段，则需要检查是否需要检索
+                            # 检查Redis中的必要字段
+                            private_info = state["private_info"]
+                            redis_accessor = RedisAccessor(private_info)
+                            required_keys = ["score", "province_id", "elective_subjects"]
+                            missing_keys = [key for key in required_keys if not redis_accessor.get_field(key)]
+                            
+                            if not missing_keys:
+                                last_message.additional_kwargs["retriever"] = "需要专门检索"
+                            else:
+                                last_message.additional_kwargs["retriever"] = "不需要检索"
                     elif open_question_classification_classifier_res == "2":
                         last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
