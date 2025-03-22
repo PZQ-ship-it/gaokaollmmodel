@@ -19,13 +19,9 @@ logger = logging.getLogger(__name__)
 embedding_executor = ThreadPoolExecutor(max_workers=2)
 
 def worker_calculate_embeddings(uid, tasks):
-    """后台工作进程，计算嵌入向量并存入Redis - 改进版"""
+    """后台工作进程，计算嵌入向量并存入用户Redis键"""
     try:  
         # Redis连接设置
-        r_bin = redis.StrictRedis(
-            host=REDIS_HOST, port=REDIS_PORT, password=REDIS_PASSWORD, 
-            decode_responses=False  # 二进制模式
-        )
         r_text = redis.StrictRedis(
             host=REDIS_HOST, port=REDIS_PORT, password=REDIS_PASSWORD, 
             decode_responses=True  # 文本模式
@@ -43,12 +39,15 @@ def worker_calculate_embeddings(uid, tasks):
                 r_text.hset(f"{uid}_embedding_status", "message", "No tasks")
                 print(f"[Worker] {uid} 没有任务，完成")
                 return
-                
-            # 清除旧的向量结果
-            r_bin.delete(f"{uid}_embeddings")
+            
+            # 获取用户Redis键
+            user_key = f"llm:generate:user:msg:{uid}"
             
             # 使用共享的CustomEmbeddings实例
             embeddings = CustomEmbeddings()
+            
+            # 准备所有向量的容器
+            all_embeddings = []
             
             # 处理每个任务
             success_count = 0
@@ -67,50 +66,29 @@ def worker_calculate_embeddings(uid, tasks):
                     
                     print(f"[Worker] {uid} 计算完成: {field}, 向量维度={len(vector_list)}")
                     
-                    # 准备数据并序列化
-                    data = {
+                    # 添加到容器
+                    all_embeddings.append({
+                        "field": field,
                         "text": text,
                         "weight": weight,
                         "vector": [float(x) for x in vector_list]  # 确保是JSON兼容的浮点数
-                    }
+                    })
                     
-                    value = json.dumps(data)
+                    success_count += 1
                     
-                    # 存储到Redis并确保成功
-                    key = f"{uid}_embeddings"
-                    field_key = f"{field}_{i}"  # 添加索引确保唯一性
-                    
-                    # 尝试存储并验证
-                    store_attempts = 3
-                    for attempt in range(store_attempts):
-                        r_bin.hset(key, field_key, value)
-                        if r_bin.hexists(key, field_key):
-                            print(f"[Worker] {uid} 成功存储向量 {i+1}/{len(tasks)}: {field} (尝试 {attempt+1})")
-                            success_count += 1
-                            break
-                        else:
-                            print(f"[Worker] {uid} 存储向量失败 {i+1}/{len(tasks)}: {field} (尝试 {attempt+1})")
-                            time.sleep(0.1)  # 短暂延迟后重试
-                    
-                    # 验证总体存储状态
-                    if i % 2 == 0 or i == len(tasks) - 1:
-                        count = r_bin.hlen(key)
-                        print(f"[Worker] {uid} 当前已存储 {count} 个向量")
-                        
                 except Exception as e:
                     print(f"[Worker] {uid} 处理任务 {i+1}/{len(tasks)} 出错: {e}")
                     traceback.print_exc()
             
-            # 再次验证存储结果
-            time.sleep(0.5)  # 短暂延迟确保数据持久化
-            embedding_count = r_bin.hlen(f"{uid}_embeddings")
-            print(f"[Worker] {uid} 最终验证: Redis中有 {embedding_count} 个向量")
-            
-            # 只有在确认存储了向量后才更新完成状态
-            if embedding_count > 0:
+            # 将所有嵌入向量作为JSON字符串存储到用户键中的'embeddings'字段
+            if all_embeddings:
+                embeddings_json = json.dumps(all_embeddings)
+                r_text.hset(user_key, "embeddings", embeddings_json)
+                
+                # 更新状态
                 r_text.hset(f"{uid}_embedding_status", "status", "completed")
                 r_text.hset(f"{uid}_embedding_status", "message", f"Completed {success_count}/{len(tasks)} tasks")
-                r_text.hset(f"{uid}_embedding_status", "count", str(embedding_count))
+                r_text.hset(f"{uid}_embedding_status", "count", str(success_count))
                 print(f"[Worker] {uid} 完成所有任务: {success_count}/{len(tasks)} 个向量成功")
             else:
                 r_text.hset(f"{uid}_embedding_status", "status", "failed")
@@ -283,11 +261,11 @@ class RedisAccessor:
     # 修改get_embeddings方法以使用管道批量获取
     
     def get_embeddings(self):
-        """获取计算好的向量嵌入 - 优化版"""
+        """从用户键获取计算好的向量嵌入"""
         # 检查状态并等待完成
-        max_wait = 1  # 等待10秒
+        max_wait = 10  # 等待10秒
         wait_time = 0
-        interval = 0.05 # 每次等待时间
+        interval = 0.1 # 每次等待时间
         
         print(f"[GetEmbed] 用户 {self.uid} 开始检查向量计算状态")
         
@@ -307,38 +285,31 @@ class RedisAccessor:
             # 每秒打印一次等待信息
             if wait_time == 0 or wait_time % 1 < interval:
                 print(f"[GetEmbed] 用户 {self.uid} 正在等待向量计算完成... ({wait_time:.1f}/{max_wait}秒, 状态: {status})")
-                
-                # 如果等待超过5秒，检查结果是否已经存在
-                if wait_time > 5:
-                    result_count = self.r.hlen(f"{self.uid}_embeddings")
-                    if result_count > 0:
-                        print(f"[GetEmbed] 用户 {self.uid} 已找到 {result_count} 个向量结果，提前返回")
-                        break
             
             time.sleep(interval)
             wait_time += interval
         
-        # 使用管道批量获取结果
+        # 获取用户键中的embeddings字段
         embeddings_data = []
         try:
-            all_values = {}
-            # 使用管道一次性获取所有结果
-            pipe = self.r.pipeline()
-            pipe.hgetall(f"{self.uid}_embeddings")
-            results = pipe.execute()
-            all_values = results[0] if results else {}
+            # 获取用户键
+            key = self.redis_db.generate_key(self.uid)
             
-            if not all_values:
+            # 获取embeddings字段
+            embeddings_json = self.r_text.hget(key, "embeddings")
+            
+            if not embeddings_json:
                 print(f"[GetEmbed] 用户 {self.uid} 未找到嵌入向量数据")
                 return []
-                
-            for key, value in all_values.items():
+            
+            # 解析JSON数据
+            all_embeddings = json.loads(embeddings_json)
+            
+            for emb in all_embeddings:
                 try:
-                    key_str = key.decode('utf-8') if isinstance(key, bytes) else key
-                    data = json.loads(value)
-                    embeddings_data.append((data["text"], data["weight"], data["vector"]))
+                    embeddings_data.append((emb["text"], emb["weight"], emb["vector"]))
                 except Exception as e:
-                    print(f"[GetEmbed] 用户 {self.uid} 读取嵌入向量时出错: {e}, key={key_str}")
+                    print(f"[GetEmbed] 用户 {self.uid} 解析嵌入向量时出错: {e}")
             
             print(f"[GetEmbed] 用户 {self.uid} 成功获取 {len(embeddings_data)} 个向量")
             
@@ -350,8 +321,12 @@ class RedisAccessor:
         return embeddings_data
     
     def clear_embeddings(self):
-        """清除所有存储的嵌入向量"""
-        self.r.delete(f"{self.uid}_embeddings")
+        """清除存储的嵌入向量"""
+        # 清除用户键中的embeddings字段
+        key = self.redis_db.generate_key(self.uid)
+        self.r_text.hdel(key, "embeddings")
+        
+        # 清除状态键
         self.r_text.delete(f"{self.uid}_embedding_status")
     
         # 在search_with_filters_vectorized和search_without_segmentation_vectorized中添加
