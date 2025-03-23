@@ -268,7 +268,7 @@ def save_class_help_to_log(class_obj):
 
 def extract_all_fields_from_filter(filter_result):
     """
-    从filter_result中提取所有标准字段，适应新的无前缀格式
+    从filter_result中提取所有标准字段，适应新的输出格式
     
     返回格式：
     {
@@ -294,64 +294,141 @@ def extract_all_fields_from_filter(filter_result):
     }
     
     # 按行分割结果
-    lines = [line.strip() for line in filter_result.split('\n') if line.strip()]
+    lines = filter_result.split('\n')
     
-    # 检查是否为新格式（没有前缀的格式）
-    if len(lines) >= 6 and not any("：" in line for line in lines[:6]):
-        # 按顺序解析各个字段（新格式）
-        field_order = ["school", "major", "year", "province", "subjects", "score", "query_text"]
+    # 找到分隔符"####"的位置
+    separator_index = -1
+    for i, line in enumerate(lines):
+        if "####" in line:
+            separator_index = i
+            break
+    
+    # 如果找到分隔符，从分隔符后的行开始解析
+    if separator_index != -1 and separator_index + 1 < len(lines):
+        # 获取分隔符后的有效行
+        valid_lines = [line.strip() for line in lines[separator_index+1:] if line.strip()]
         
-        for i, field_name in enumerate(field_order):
-            if i < len(lines):
-                value = lines[i].strip()
-                
-                # 跳过"无"值
-                if value == "无":
-                    continue
-                
-                if field_name == "province":
-                    # 处理省份信息
-                    province = value.replace("省", "").replace("市", "")
-                    fields["province"] = province
-                    # 查找省份ID
-                    try:
-                        fields["province_id"] = province_name_dict.get(province)
-                    except (KeyError, TypeError):
-                        pass
-                elif field_name == "subjects":
-                    # 处理选科信息
-                    fields["subjects"] = [s.strip() for s in value.split(",") if s.strip()]
-                elif field_name == "score":
-                    # 处理分数
-                    try:
-                        fields["score"] = int(value)
-                    except ValueError:
-                        print(f"无法将分数 '{value}' 转换为整数")
-                elif field_name == "query_text":
-                    # 处理其他信息
-                    if value != "无,0":
-                        # 解析权重格式
-                        query_texts = []
-                        if ',' in value:
-                            parts = value.split(',')
-                            if len(parts) >= 2:
-                                text = parts[0].strip()
-                                try:
-                                    weight = float(parts[1].strip())
-                                    query_texts.append((text, weight))
-                                except ValueError:
-                                    query_texts.append((text, 1.0))
-                        else:
-                            # 如果没有权重格式，直接添加
-                            query_texts.append((value, 1.0))
-                        
-                        if query_texts:
-                            fields["query_text"] = query_texts
+        # 按固定顺序解析各字段
+        if len(valid_lines) >= 1:
+            school = valid_lines[0].strip()
+            fields["school"] = None if school == "无" else school
+            
+        if len(valid_lines) >= 2:
+            major = valid_lines[1].strip()
+            fields["major"] = None if major == "无" else major
+            
+        if len(valid_lines) >= 3:
+            year = valid_lines[2].strip()
+            fields["year"] = None if year == "无" else year
+            
+        if len(valid_lines) >= 4:
+            province = valid_lines[3].strip()
+            if province != "无":
+                fields["province"] = province.replace("省", "").replace("市", "")
+                # 查找省份ID
+                try:
+                    for name, id_value in province_name_dict.items():
+                        if fields["province"] in name:
+                            fields["province_id"] = id_value
+                            break
+                except (KeyError, TypeError):
+                    pass
+            
+        if len(valid_lines) >= 5:
+            subjects = valid_lines[4].strip()
+            if subjects != "无":
+                fields["subjects"] = [s.strip() for s in subjects.split(",") if s.strip()]
+            
+        if len(valid_lines) >= 6:
+            score = valid_lines[5].strip()
+            if score != "无":
+                try:
+                    fields["score"] = int(score)
+                except ValueError:
+                    print(f"无法将分数 '{score}' 转换为整数")
+            
+        if len(valid_lines) >= 7:
+            query_text = valid_lines[6].strip()
+            if query_text != "无,0":
+                # 解析权重格式
+                query_texts = []
+                if ',' in query_text:
+                    parts = query_text.split(',')
+                    if len(parts) >= 2:
+                        text = parts[0].strip()
+                        try:
+                            weight = float(parts[1].strip())
+                            query_texts.append((text, weight))
+                        except ValueError:
+                            query_texts.append((text, 1.0))
                 else:
-                    # 其他直接字段赋值
-                    fields[field_name] = value
+                    # 如果没有权重格式，直接添加
+                    query_texts.append((query_text, 1.0))
+                
+                if query_texts:
+                    fields["query_text"] = query_texts
     else:
-        pass
+        # 如果没有找到分隔符，保留旧的处理逻辑
+        # 按行分割结果(旧格式)
+        lines = [line.strip() for line in filter_result.split('\n') if line.strip()]
+        
+        # 检查是否为旧格式（没有前缀的格式）
+        if len(lines) >= 6 and not any("：" in line for line in lines[:6]):
+            # 按顺序解析各个字段（旧格式）
+            field_order = ["school", "major", "year", "province", "subjects", "score", "query_text"]
+            
+            for i, field_name in enumerate(field_order):
+                if i < len(lines):
+                    value = lines[i].strip()
+                    
+                    # 跳过"无"值
+                    if value == "无":
+                        continue
+                    
+                    if field_name == "province":
+                        # 处理省份信息
+                        province = value.replace("省", "").replace("市", "")
+                        fields["province"] = province
+                        # 查找省份ID
+                        try:
+                            for name, id_value in province_name_dict.items():
+                                if province in name:
+                                    fields["province_id"] = id_value
+                                    break
+                        except (KeyError, TypeError):
+                            pass
+                    elif field_name == "subjects":
+                        # 处理选科信息
+                        fields["subjects"] = [s.strip() for s in value.split(",") if s.strip()]
+                    elif field_name == "score":
+                        # 处理分数
+                        try:
+                            fields["score"] = int(value)
+                        except ValueError:
+                            print(f"无法将分数 '{value}' 转换为整数")
+                    elif field_name == "query_text":
+                        # 处理其他信息
+                        if value != "无,0":
+                            # 解析权重格式
+                            query_texts = []
+                            if ',' in value:
+                                parts = value.split(',')
+                                if len(parts) >= 2:
+                                    text = parts[0].strip()
+                                    try:
+                                        weight = float(parts[1].strip())
+                                        query_texts.append((text, weight))
+                                    except ValueError:
+                                        query_texts.append((text, 1.0))
+                            else:
+                                # 如果没有权重格式，直接添加
+                                query_texts.append((value, 1.0))
+                            
+                            if query_texts:
+                                fields["query_text"] = query_texts
+                    else:
+                        # 其他直接字段赋值
+                        fields[field_name] = value
     
     return fields
 

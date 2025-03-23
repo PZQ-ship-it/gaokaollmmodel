@@ -952,19 +952,29 @@ def create_gaokao_agent(
                     for text, weight, vector in embeddings_data:
                         vectorized_query_text_list.append((vector, weight))
     
-        if university:
+        # 修改：检查是否至少有一个查询条件（大学名称或专业名称）
+        has_university = university is not None
+        has_major = major is not None
+        
+        if has_university or has_major:  # 只要有一个条件即可查询
             # 始终使用向量化搜索，即使向量为空
             print("使用向量化综合查询")
             combined_results = db_manager.search_combined_info_vectorized(
                 year=year_str,
-                university=university,
+                university=university,  # 可以为None
                 vectorized_query_texts=vectorized_query_text_list,
-                major=major,
+                major=major,  # 可以为None
                 province=province,
                 top_k=10
             )
             
-            header = f"为您查询到{university}，{year}年，{major or ''}专业的综合信息："
+            # 构建header，根据实际提供的条件
+            parts = []
+            if university:
+                parts.append(f"{university}")
+            if major:
+                parts.append(f"{major}专业")
+            header = f"为您查询到{', '.join(parts)}，{year}年的综合信息："
             
             content_lines = [header]
             if combined_results:
@@ -977,8 +987,8 @@ def create_gaokao_agent(
             db_manager.close()
             return {"messages": [SystemMessage(content=content)]}
         
-        # 如果没有找到大学信息
-        content = "未能识别您查询的大学信息，请提供明确的大学名称。"    
+        # 如果没有找到大学和专业信息
+        content = "未能识别您查询的信息，请提供明确的大学名称或专业名称。"    
         db_manager.close()
         return {"messages": [SystemMessage(content=content)]}
  
@@ -1063,56 +1073,75 @@ def create_gaokao_agent(
                     for text, weight, vector in embeddings_data:
                         vectorized_query_text_list.append((vector, weight))
     
-        if university:
+        # 修改：检查是否至少有一个查询条件（大学名称或专业名称）
+        has_university = university is not None
+        has_major = major is not None
+        
+        if has_university or has_major:  # 只要有一个条件即可查询
             if type == 'university_score':
                 # 始终使用向量化搜索，即使向量为空
                 print("使用向量化分数线查询")
                 score_results = db_manager.search_university_scores_vectorized(
                     year=year_str,
-                    university=university,
+                    university=university,  # 可以为None
                     vectorized_query_texts=vectorized_query_text_list,
-                    major=major,
+                    major=major,  # 可以为None
                     province=province,
                     top_k=10
                 )
-                header = f"为您查询到{university}，{year}年，{major or ''}专业的分数线信息："
+                
+                # 构建header，根据实际提供的条件
+                parts = []
+                if university:
+                    parts.append(f"{university}")
+                if major:
+                    parts.append(f"{major}专业")
+                header = f"为您查询到{', '.join(parts)}，{year}年的分数线信息："
             
             elif type == 'subject_requirement':
                 # 始终使用向量化搜索，即使向量为空
                 print("使用向量化选科要求查询")
                 subject_results = db_manager.search_subject_requirement_vectorized(
                     year=year_str,
-                    university=university,
+                    university=university,  # 可以为None
                     vectorized_query_texts=vectorized_query_text_list,
-                    major=major,
+                    major=major,  # 可以为None
                     province=province,
                     top_k=10
                 )
-                header = f"为您查询到{university}，{year}年，{major or ''}专业的选科要求信息："
+                
+                # 构建header，根据实际提供的条件
+                parts = []
+                if university:
+                    parts.append(f"{university}")
+                if major:
+                    parts.append(f"{major}专业")
+                header = f"为您查询到{', '.join(parts)}，{year}年的选科要求信息："
              
             content_lines = [header]
-            # 先添加分数线信息
-            content_lines.append("## 分数线信息：")
-            if score_results:
-                for result in score_results:
-                    content_lines.append(str(result))
-            else:
-                content_lines.append("未找到分数线信息。")
-                
-            # 再添加选科要求信息
-            content_lines.append("## 选科要求信息：")
-            if subject_results:
-                for result in subject_results:
-                    content_lines.append(str(result))
-            else:
-                content_lines.append("未找到选科要求信息。")
+            
+            if type == 'university_score':
+                content_lines.append("## 分数线信息：")
+                if score_results:
+                    for result in score_results:
+                        content_lines.append(str(result))
+                else:
+                    content_lines.append("未找到分数线信息。")
+            else:  # subject_requirement
+                content_lines.append("## 选科要求信息：")
+                if subject_results:
+                    for result in subject_results:
+                        content_lines.append(str(result))
+                else:
+                    content_lines.append("未找到选科要求信息。")
             
             content = "\n".join(content_lines)
             db_manager.close()
             return {"messages": [SystemMessage(content=content)]}
         
-        # 如果没有找到大学信息
-        content = "未能识别您查询的大学信息，请提供明确的大学名称。"    
+        # 如果没有找到大学或专业信息
+        query_type = "专业" if major else "大学"
+        content = f"未能识别您查询的{query_type}信息，请提供明确的大学或专业名称。"    
         db_manager.close()
         return {"messages": [SystemMessage(content=content)]}
 

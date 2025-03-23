@@ -8,7 +8,6 @@ import traceback
 import logging
 import numpy as np
 
-from src.gaokaollm.model.embedding_model import CustomEmbeddings
 from src.gaokaollm.utils.tools import province_name_dict, province_id_dict,postgres_column_translation,validate_subjects 
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
 from src.gaokaollm.utils.timer import time_this, time_block, global_timer  # 添加计时工具
@@ -25,6 +24,7 @@ class DatabaseManager:
             host=host
         )
         self.cur = self.conn.cursor()
+        from src.gaokaollm.model.embedding_model import CustomEmbeddings
         self.embeddings = CustomEmbeddings()
 
     @time_this("search_with_filters")
@@ -679,15 +679,23 @@ class DatabaseManager:
                     conditions.append("year = %s")
                     params.append(f"{year_num[0]}")
             
+            # 如果既没有大学名称也没有专业名称，就至少需要一个进行查询
+            has_university = university and "无" not in university
+            has_major = major and "无" not in major
+            
+            # 检查是否至少有一个查询条件（大学或专业）
+            if not (has_university or has_major):
+                return ["请至少提供大学名称或专业名称进行查询。"]
+            
             # 大学名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
-            if university and "无" not in university:
+            if has_university:
                 uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
                 if uni_candidates:
                     conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
                     params.extend([f"%{u}%" for u in uni_candidates])
             
             # 专业名称过滤：支持英文逗号分隔多个候选值，组合为 OR 条件
-            if major and "无" not in major:
+            if has_major:
                 major_candidates = [m.strip() for m in major.split(",") if m.strip()]
                 if major_candidates:
                     conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
@@ -707,15 +715,27 @@ class DatabaseManager:
             self.cur.execute(query, params)
             results = self.cur.fetchall()
             
-            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
-            if not results and university and "无" not in university:
-                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
-                if uni_candidates:
-                    query = init_query + """
-                    WHERE ({})
-                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
-                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
-                    results = self.cur.fetchall()
+            # 如果结果为空，尝试回退查询策略
+            if not results:
+                # 策略1：只使用大学名称查询（如果提供了大学名称）
+                if has_university:
+                    uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                    if uni_candidates:
+                        query = init_query + """
+                        WHERE ({})
+                        """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                        self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                        results = self.cur.fetchall()
+                
+                # 策略2：如果仍然没有结果且提供了专业名称，只用专业名称查询
+                if not results and has_major:
+                    major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                    if major_candidates:
+                        query = init_query + """
+                        WHERE ({})
+                        """.format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
+                        self.cur.execute(query, [f"%{m}%" for m in major_candidates])
+                        results = self.cur.fetchall()
             
             # 使用预计算向量对结果进行排序
             if vectorized_query_texts and results:
@@ -781,6 +801,18 @@ class DatabaseManager:
                         f"选科要求：{row[4] if row[4] else '暂无数据'}\t"
                     )
                 formatted_results.append(result_str)
+            
+            # 如果没有结果，给出友好提示
+            if not formatted_results:
+                search_subject = f"大学'{university}'" if has_university else ""
+                search_subject += " 和 " if has_university and has_major else ""
+                search_subject += f"专业'{major}'" if has_major else ""
+                
+                if type == 'university_scores':
+                    formatted_results.append(f"未找到{search_subject}的分数线信息，请尝试调整查询条件。")
+                elif type == 'subject_requirement':
+                    formatted_results.append(f"未找到{search_subject}的选科要求信息，请尝试调整查询条件。")
+                
             return formatted_results
         except Exception as e:
             if type == 'university_scores':
@@ -825,15 +857,22 @@ class DatabaseManager:
                     conditions.append("year = %s")
                     params.append(f"{year_num[0]}")
             
+            # 检查是否至少提供了大学或专业信息
+            has_university = university and "无" not in university
+            has_major = major and "无" not in major
+            
+            if not (has_university or has_major):
+                return ["请至少提供大学名称或专业名称进行查询。"]
+            
             # 大学名称过滤
-            if university and "无" not in university:
+            if has_university:
                 uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
                 if uni_candidates:
                     conditions.append("({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates])))
                     params.extend([f"%{u}%" for u in uni_candidates])
             
             # 专业名称过滤
-            if major and "无" not in major:
+            if has_major:
                 major_candidates = [m.strip() for m in major.split(",") if m.strip()]
                 if major_candidates:
                     conditions.append("({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates])))
@@ -853,15 +892,27 @@ class DatabaseManager:
             self.cur.execute(query, params)
             results = self.cur.fetchall()
             
-            # 如果结果为空且存在大学名称，则尝试只使用大学条件进行搜索
-            if not results and university and "无" not in university:
-                uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
-                if uni_candidates:
-                    query = init_query + """
-                    WHERE ({})
-                    """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
-                    self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
-                    results = self.cur.fetchall()
+            # 如果结果为空，尝试回退查询策略
+            if not results:
+                # 策略1：只使用大学名称查询（如果提供了大学名称）
+                if has_university:
+                    uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
+                    if uni_candidates:
+                        query = init_query + """
+                        WHERE ({})
+                        """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                        self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
+                        results = self.cur.fetchall()
+                
+                # 策略2：如果仍然没有结果且提供了专业名称，只用专业名称查询
+                if not results and has_major:
+                    major_candidates = [m.strip() for m in major.split(",") if m.strip()]
+                    if major_candidates:
+                        query = init_query + """
+                        WHERE ({})
+                        """.format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
+                        self.cur.execute(query, [f"%{m}%" for m in major_candidates])
+                        results = self.cur.fetchall()
             
             # 使用预计算向量对结果进行排序
             if vectorized_query_texts and results:
@@ -917,6 +968,15 @@ class DatabaseManager:
                     f"选科要求：{row[7] if row[7] else '暂无数据'}"
                 )
                 formatted_results.append(result_str)
+                
+            # 如果没有结果，给出友好提示
+            if not formatted_results:
+                search_subject = f"大学'{university}'" if has_university else ""
+                search_subject += " 和 " if has_university and has_major else ""
+                search_subject += f"专业'{major}'" if has_major else ""
+                
+                formatted_results.append(f"未找到{search_subject}的综合信息，请尝试调整查询条件。")
+                
             return formatted_results
         
         except Exception as e:
