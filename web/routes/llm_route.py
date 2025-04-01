@@ -1,8 +1,22 @@
 from flask import Blueprint, request, Response, jsonify
 import redis
-from departed.chains import chain
-from departed.prompt_template import prompt
-from departed.llm_api import llm_api
+# from departed.chains import chain
+# from departed.prompt_template import prompt
+# from departed.llm_api import llm_api
+
+import os
+import sys
+current_path = os.path.dirname(os.path.abspath(__file__))
+# 获取上级文件的路径
+parent_path = os.path.dirname(current_path)
+# 获取上上级目录的路径
+grandparent_path = os.path.dirname(os.path.dirname(current_path))
+# 将上上级目录添加到sys.path
+sys.path.insert(0, parent_path)
+sys.path.insert(1, grandparent_path)
+sys.path.insert(2, current_path)
+
+
 from src.gaokaollm.utils.Logger import Logger
 from src.gaokaollm.utils.tools import preprocess_func_jieba_keyword_tfidf
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
@@ -24,61 +38,61 @@ llm_route_bp = Blueprint('llm_route', __name__)
 admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
 
 # 非流式
-@llm_route_bp.route('/askLlama', methods=['POST'])
-def ask_llama():
-    raw_data = request.json
-    user_input = raw_data.get('content')  # 获取用户输入
+# @llm_route_bp.route('/askLlama', methods=['POST'])
+# def ask_llama():
+#     raw_data = request.json
+#     user_input = raw_data.get('content')  # 获取用户输入
 
-    retriever_results = []
-    retriever_flags = []  # 去重的标识
-    rag_result = ''
-    # 提取问题中的关键词，并且对每个关键词进行检索
-    for key_word in preprocess_func_jieba_keyword_tfidf(user_input):
-        retriever_result, metadata = admission_scores_database.search(key_word)
-        for i in range(len(retriever_result)):
-            if metadata[i] not in retriever_flags:
-                # print(retriever_result[i])
-                # print(metadata[i])
-                # retriever_results.append(retriever_result[i])
-                retriever_flags.append(metadata[i].get("row"))
-                rag_result += retriever_result[i] + '\n'
+#     retriever_results = []
+#     retriever_flags = []  # 去重的标识
+#     rag_result = ''
+#     # 提取问题中的关键词，并且对每个关键词进行检索
+#     for key_word in preprocess_func_jieba_keyword_tfidf(user_input):
+#         retriever_result, metadata = admission_scores_database.search(key_word)
+#         for i in range(len(retriever_result)):
+#             if metadata[i] not in retriever_flags:
+#                 # print(retriever_result[i])
+#                 # print(metadata[i])
+#                 # retriever_results.append(retriever_result[i])
+#                 retriever_flags.append(metadata[i].get("row"))
+#                 rag_result += retriever_result[i] + '\n'
 
-    # llama的context length位8k，进行截断
-    rag_result = rag_result[:6000]
+#     # llama的context length位8k，进行截断
+#     rag_result = rag_result[:6000]
 
-    llm_output = chain.invoke({"rag_result": rag_result, "user_input":user_input})
-    return llm_output
+#     llm_output = chain.invoke({"rag_result": rag_result, "user_input":user_input})
+#     return llm_output
 
-    ## 调用api进行输出
-    # llm_input = prompt.format(rag_result, user_input)
-    # return Response(llm_api(llm_input), content_type='text/plain')
+#     ## 调用api进行输出
+#     # llm_input = prompt.format(rag_result, user_input)
+#     # return Response(llm_api(llm_input), content_type='text/plain')
 
-# 流式地生成答案
-def generate_stream_answers(rag_result, user_input):
-    for chunk in chain.stream({"rag_result": rag_result, "user_input": user_input}):
-        yield chunk
+# # 流式地生成答案
+# def generate_stream_answers(rag_result, user_input):
+#     for chunk in chain.stream({"rag_result": rag_result, "user_input": user_input}):
+#         yield chunk
 
 # 流式
-@llm_route_bp.route('/askLlamaStream', methods=['POST'])
-def ask_llama_stream():
-    raw_data = request.json
-    user_input = raw_data.get('content')  # 获取用户输入
+# @llm_route_bp.route('/askLlamaStream', methods=['POST'])
+# def ask_llama_stream():
+#     raw_data = request.json
+#     user_input = raw_data.get('content')  # 获取用户输入
 
-    retriever_results = []
-    retriever_flags = []  # 去重的标识
-    rag_result = ''
-    # 提取问题中的关键词，并且对每个关键词进行检索
-    for key_word in preprocess_func_jieba_keyword_tfidf(user_input):
-        retriever_result, metadata = admission_scores_database.search(key_word)
-        for i in range(len(retriever_result)):
-            if metadata[i] not in retriever_flags:
-                retriever_flags.append(metadata[i].get("row"))
-                rag_result += retriever_result[i] + '\n'
+#     retriever_results = []
+#     retriever_flags = []  # 去重的标识
+#     rag_result = ''
+#     # 提取问题中的关键词，并且对每个关键词进行检索
+#     for key_word in preprocess_func_jieba_keyword_tfidf(user_input):
+#         retriever_result, metadata = admission_scores_database.search(key_word)
+#         for i in range(len(retriever_result)):
+#             if metadata[i] not in retriever_flags:
+#                 retriever_flags.append(metadata[i].get("row"))
+#                 rag_result += retriever_result[i] + '\n'
 
-    # llama的context length位8k，进行截断
-    rag_result = rag_result[:6000]
+#     # llama的context length位8k，进行截断
+#     rag_result = rag_result[:6000]
 
-    return Response(generate_stream_answers(rag_result, user_input), content_type='text/plain')
+#     return Response(generate_stream_answers(rag_result, user_input), content_type='text/plain')
 
 ######### Agent api  ##########
 # 非流式 agent
@@ -186,122 +200,187 @@ async def ask_agent():
 
     return state["messages"][-1].content
 
-# 流式 agent
 @llm_route_bp.route('/askAgentStream', methods=['POST'])
-async def ask_agent_stream():
+def ask_agent_stream():
     """流式返回agent回答的路由，支持状态更新和token级输出"""
     raw_data = request.json
     logger.info(f"从工程后端获取的数据:{raw_data}")
+    
     # 从工程后端获取的数据
     user_id = raw_data.get('uid')
     user_score = raw_data.get('score')
     elective_subjects = raw_data.get('elective_subjects')
     province_id = raw_data.get('province_id')
-    content = raw_data.get('content')           # 用户输入
-    history = raw_data.get('history')           # 对话历史
-    agent_type = raw_data.get('agent_type')  
+    content = raw_data.get('content')
+    history = raw_data.get('history')
+    agent_type = raw_data.get('agent_type', 0)
     
-    # 配置模型
-    if agent_type == 0:
-        llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
-        core_llm = llm
-    elif agent_type == 1:
-        llm = ChatOpenAI(
-            openai_api_base = OPENAI_API_BASE,
-            openai_api_key = OPENAI_API_KEY,
-            model_name = MODEL_NAME,
-            temperature=0.01,
-            verbose=True,
-        )
-        core_llm = llm
-    elif agent_type == 2:
-        llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
-        core_llm = ChatOllama(model="deepseek-r1:14b", temperature=0.0)
-    else:
-        llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
-        core_llm = llm
-    
-    # 配置agent
-    llm_truncation_config = TruncationConfig(
-       token_counter=len,
-       max_tokens=10000,
-       start_on="human",
-    )
-    agent = create_gaokao_agent(
-        llm=llm,
-        core_llm=core_llm,
-        main_database=admission_scores_database,
-        llm_truncation_config=llm_truncation_config)
-
-    # Redis处理逻辑保持不变...
-    # 处理Redis相关操作（与原代码相同）
-    def sanitize_value(value):
-        return "" if value in [None, "None", '', ""] else str(value)
-    
-    def sanitize_time(value):
-        return "" if value is None else str(value)
-    
-    redis_data = {
-        "province_id": sanitize_value(province_id),
-        "elective_subjects": sanitize_value(elective_subjects), 
-        "score": sanitize_value(user_score)
-    }
-    update_time_in = sanitize_time(raw_data.get('user_info_update_at'))
-    redis_data["update_time"] = update_time_in
-    
-    redis_db = RedisDatabase()
-    current_data = redis_db.get_key(user_id)
-    
-    need_update = False
-    if not current_data:
-        need_update = True
-    elif update_time_in and (("update_time" not in current_data) or (current_data.get("update_time") != update_time_in)):
-        need_update = True
-    
-    if need_update:
-        redis_db.update_key(user_id, redis_data)
-
-    # 拼接历史和用户问题
-    messages = concat_history_and_content(history, content)
-    _input = {
-        "messages": messages,
-        "private_info": user_id  # 私有信息，仅供内部处理
-    }
-
-    # 创建流式响应生成器，同时支持状态更新和token级流式输出
-    async def generate():
-        # 使用stream_mode="custom"获取状态更新
-        async def stream_custom():
-            async for chunk in agent.astream(input=_input, stream_mode="custom"):
-                if isinstance(chunk, str) and chunk.startswith("正在"):
-                    yield f"STATUS: {chunk}\n"
+    def sync_generator():
+        """同步生成器函数，用于流式响应"""
+        # 直接发送一个初始状态，测试连接是否正常
+        yield "STATUS: 正在初始化请求...\n"
         
-        # 使用stream_mode="messages"获取token级输出
-        async def stream_messages():
-            first = True
-            gathered = None
+        try:
+            # 创建事件循环
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
             
-            async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
-                if msg.content:
-                    yield f"TOKEN: {msg.content}\n"
+            # 初始化模型
+            if agent_type == 0:
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
+                core_llm = llm
+            elif agent_type == 1:
+                llm = ChatOpenAI(
+                    openai_api_base=OPENAI_API_BASE,
+                    openai_api_key=OPENAI_API_KEY,
+                    model_name=MODEL_NAME,
+                    temperature=0.01,
+                    verbose=True,
+                )
+                core_llm = llm
+            elif agent_type == 2:
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
+                core_llm = ChatOllama(model="deepseek-r1:14b", temperature=0.0)
+            else:
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
+                core_llm = llm
+            
+            yield "STATUS: 正在配置模型...\n"
+            
+            # 配置agent
+            llm_truncation_config = TruncationConfig(
+                token_counter=len,
+                max_tokens=10000,
+                start_on="human",
+            )
+            agent = create_gaokao_agent(
+                llm=llm,
+                core_llm=core_llm,
+                main_database=admission_scores_database,
+                llm_truncation_config=llm_truncation_config)
+            
+            yield "STATUS: 正在处理Redis数据...\n"
+            
+            # 处理Redis相关操作
+            def sanitize_value(value):
+                return "" if value in [None, "None", '', ""] else str(value)
+            
+            def sanitize_time(value):
+                return "" if value is None else str(value)
+            
+            redis_data = {
+                "province_id": sanitize_value(province_id),
+                "elective_subjects": sanitize_value(elective_subjects),
+                "score": sanitize_value(user_score)
+            }
+            update_time_in = sanitize_time(raw_data.get('user_info_update_at'))
+            redis_data["update_time"] = update_time_in
+            
+            redis_db = RedisDatabase()
+            current_data = redis_db.get_key(user_id)
+            
+            need_update = False
+            if not current_data:
+                need_update = True
+            elif update_time_in and (("update_time" not in current_data) or (current_data.get("update_time") != update_time_in)):
+                need_update = True
+            
+            if need_update:
+                redis_db.update_key(user_id, redis_data)
                 
-                if isinstance(msg, AIMessageChunk):
-                    if first:
-                        gathered = msg
-                        first = False
-                    else:
-                        gathered = gathered + msg
+            # 拼接历史和用户问题
+            messages = concat_history_and_content(history, content)
+            _input = {
+                "messages": messages,
+                "private_info": user_id
+            }
             
-            # 发送完整的最终回答
-            if gathered and gathered.content:
-                yield f"FINAL: {gathered.content}\n"
-        
-        # 先执行状态更新流
-        async for chunk in stream_custom():
-            yield chunk
-        
-        # 再执行token级输出流
-        async for chunk in stream_messages():
-            yield chunk
-
-    return Response(generate(), content_type='text/event-stream')
+            yield "STATUS: 正在分析您的问题...\n"
+            
+            # 修复：先处理状态更新
+            async def get_status_updates():
+                """收集所有状态更新，这是一个协程，不是异步生成器"""
+                status_updates = []
+                try:
+                    async for chunk in agent.astream(input=_input, stream_mode="custom"):
+                        if isinstance(chunk, str) and chunk.startswith("正在"):
+                            status_updates.append(f"STATUS: {chunk}\n")
+                except Exception as e:
+                    logger.error(f"状态更新收集出错: {str(e)}")
+                return status_updates
+            
+            # 获取所有状态更新
+            status_updates = loop.run_until_complete(get_status_updates())
+            # 立即发送所有状态更新
+            for status in status_updates:
+                yield status
+            
+            # 然后处理消息流
+            try:
+                # 处理消息流的协程
+                async def get_message_stream():
+                    """收集消息流，返回所有token和最终结果"""
+                    tokens = []
+                    final_content = None
+                    first = True
+                    gathered = None
+                    
+                    try:
+                        async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
+                            if msg.content:
+                                tokens.append(f"TOKEN: {msg.content}\n")
+                            
+                            if isinstance(msg, AIMessageChunk):
+                                if first:
+                                    gathered = msg
+                                    first = False
+                                else:
+                                    gathered = gathered + msg
+                        
+                        # 生成最终结果
+                        if gathered and gathered.content:
+                            final_content = f"FINAL: {gathered.content}\n"
+                    except Exception as e:
+                        logger.error(f"消息流处理出错: {str(e)}")
+                    
+                    return tokens, final_content
+                
+                # 逐个发送token，确保实时性
+                tokens, final_content = loop.run_until_complete(get_message_stream())
+                for token in tokens:
+                    yield token
+                    # 小延迟，确保客户端收到
+                    loop.run_until_complete(asyncio.sleep(0.01))
+                
+                # 最后发送完整结果
+                if final_content:
+                    yield final_content
+                
+            except Exception as e:
+                error_msg = f"ERROR: 消息流处理异常: {str(e)}\n"
+                logger.error(error_msg)
+                yield error_msg
+            
+        except Exception as e:
+            # 捕获任何同步代码中的异常
+            error_msg = f"ERROR: 处理请求时出错: {str(e)}\n"
+            logger.error(error_msg)
+            yield error_msg
+            
+        finally:
+            try:
+                if 'loop' in locals() and not loop.is_closed():
+                    loop.close()
+            except Exception:
+                pass
+    
+    # 返回同步生成器，并设置适当的响应头
+    return Response(
+        sync_generator(), 
+        mimetype='text/event-stream',
+        headers={
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',  
+            'Connection': 'keep-alive'
+        }
+    )

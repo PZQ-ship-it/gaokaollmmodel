@@ -374,6 +374,8 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
         # 生成并保存报告
         if save_report:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_dir = os.path.join(project_root, "speed_output")
+            os.makedirs(output_dir, exist_ok=True)
             history_tag = "_with_history" if with_history else ""
             model_name_zh = MODEL_NAME_MAPPING.get(config['name'], config['name'])
             filename = f"node_speed_test_{model_name_zh}{history_tag}_{timestamp}.txt"
@@ -607,6 +609,7 @@ async def test_node_performance(models_to_test=None, prompts_to_test=None, save_
                     f.write(f"{name}\t{avg_time:.4f}\t{avg_calls:.2f}\t{percent:.2f}\n")
                     
             logger.info(f"报告已保存至: {filename}")
+            filename = os.path.join(output_dir, filename)
 
 
 if __name__ == "__main__":

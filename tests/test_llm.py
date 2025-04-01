@@ -26,7 +26,7 @@ else:
 print(f"已设置测试Redis键 '{test_uid}' ，内容：{redis_db.get_key(test_uid)}")
 
 # 非流式测试
-url = 'http://127.0.0.1:5002/llm/askAgent'
+# url = 'http://127.0.0.1:5002/llm/askAgent'
 
 # 定义请求数据
 # requests_data = [
@@ -52,9 +52,9 @@ requests_data = [
 # ]
 
 # 依次发起请求
-for data in requests_data:
-    response = requests.post(url, json=data)
-    print(response.text)
+# for data in requests_data:
+#     response = requests.post(url, json=data)
+#     print(response.text)
 
 
 
@@ -65,3 +65,89 @@ for data in requests_data:
 # for chunk in response.iter_content(chunk_size=None):
 #     if chunk:
 #         print(chunk.decode('utf-8'), end='',flush=True)
+
+
+# 在文件末尾添加以下代码
+
+# 在流式Agent测试部分进行修改
+print("\n开始测试流式Agent (askAgentStream)...")
+url = 'http://127.0.0.1:5002/llm/askAgentStream'
+
+# 使用已有的测试数据中的第一个请求
+test_data = requests_data[0]
+
+# 发起流式请求
+print(f"发送请求: {test_data['content']}")
+print("=" * 60)
+print("实时流式输出:")
+print("=" * 60)
+response = requests.post(url, json=test_data, stream=True)
+
+# 处理流式响应
+chunk_count = 0
+status_updates = []
+tokens = []
+final_response = None
+
+# 用于实时显示的累积响应内容
+accumulated_response = ""
+
+for chunk in response.iter_content(chunk_size=None):
+    if chunk:
+        chunk_count += 1
+        chunk_str = chunk.decode('utf-8')
+        
+        # 打印原始数据包序号和类型，不打断流式体验
+        chunk_type = None
+        
+        # 根据不同前缀处理不同类型的响应
+        if chunk_str.startswith("STATUS: "):
+            status_update = chunk_str.replace("STATUS: ", "").strip()
+            status_updates.append(status_update)
+            print(f"\n>>> 状态更新 #{chunk_count}: {status_update}")
+            chunk_type = "状态"
+            
+        elif chunk_str.startswith("TOKEN: "):
+            token = chunk_str.replace("TOKEN: ", "").strip()
+            tokens.append(token)
+            # 直接打印token内容，无需添加前缀，模拟真实流式效果
+            print(token, end="", flush=True)
+            accumulated_response += token
+            chunk_type = "文本"
+            
+        elif chunk_str.startswith("FINAL: "):
+            final_response = chunk_str.replace("FINAL: ", "").strip()
+            chunk_type = "完成"
+            # 完成信息不直接打印，避免干扰最终效果
+            
+        else:
+            print(f"\n>>> 未识别内容 #{chunk_count}: {chunk_str}")
+            chunk_type = "未知"
+            
+        # 以不显眼的方式记录每个块的元信息（可选，便于调试）
+        if chunk_count % 10 == 0:  # 每10个数据包才打印一次元信息，减少干扰
+            print(f"\n[收到第{chunk_count}个数据包，类型:{chunk_type}]", end="", flush=True)
+
+# 打印统计信息
+print("\n\n" + "=" * 60)
+print("流式Agent测试结果汇总:")
+print(f"接收到的数据包总数: {chunk_count}")
+print(f"状态更新数量: {len(status_updates)}")
+print(f"收到token数量: {len(tokens)}")
+print(f"最终回答是否收到: {'是' if final_response else '否'}")
+
+# 检查流式积累的响应与最终响应是否一致
+if final_response and accumulated_response:
+    is_consistent = final_response == accumulated_response
+    print(f"流式累积内容与最终响应一致: {'是' if is_consistent else '否'}")
+    if not is_consistent:
+        print(f"长度差异: 流式累积={len(accumulated_response)}字符, 最终响应={len(final_response)}字符")
+
+# 确保保存完整回答到文件
+with open("complete_stream_response.txt", "w", encoding="utf-8") as f:
+    if final_response:
+        f.write(final_response)
+    else:
+        f.write(accumulated_response if accumulated_response else "未收到完整回答")
+
+print(f"\n完整响应已保存到 complete_stream_response.txt")
