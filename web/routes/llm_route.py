@@ -218,7 +218,7 @@ def ask_agent_stream():
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield "STATUS: 正在初始化请求...\n\n"  # 修改：\n 改为 \n\n
+        yield "STATUS: 正在初始化请求...\n\n"
         
         try:
             # 创建事件循环
@@ -245,7 +245,7 @@ def ask_agent_stream():
                 llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
-            yield "STATUS: 正在配置模型...\n\n"  # 修改：\n 改为 \n\n
+            yield "STATUS: 正在配置模型...\n\n"
             
             # 配置agent
             llm_truncation_config = TruncationConfig(
@@ -259,7 +259,7 @@ def ask_agent_stream():
                 main_database=admission_scores_database,
                 llm_truncation_config=llm_truncation_config)
             
-            yield "STATUS: 正在处理Redis数据...\n\n"  # 修改：\n 改为 \n\n
+            yield "STATUS: 正在处理Redis数据...\n\n"
             
             # 处理Redis相关操作
             def sanitize_value(value):
@@ -295,84 +295,77 @@ def ask_agent_stream():
                 "private_info": user_id
             }
             
-            yield "STATUS: 正在分析您的问题...\n\n"  # 修改：\n 改为 \n\n
+            yield "STATUS: 正在分析您的问题...\n\n"
             
-            # 修复：先处理状态更新
-            async def get_status_updates():
-                """收集所有状态更新，这是一个协程，不是异步生成器"""
-                status_updates = []
+            # 重写: 使用单一astream流，统一处理所有类型的消息
+            async def process_stream():
+                final_content = ""
+                gathered_content = None
+                first = True
+                
                 try:
                     async for chunk in agent.astream(input=_input, stream_mode="custom"):
-                        if isinstance(chunk, str) and chunk.startswith("正在"):
-                            status_updates.append(f"STATUS: {chunk}\n\n")  # 修改：\n 改为 \n\n
-                except Exception as e:
-                    logger.error(f"状态更新收集出错: {str(e)}")
-                return status_updates
-            
-            # 获取所有状态更新
-            status_updates = loop.run_until_complete(get_status_updates())
-            # 立即发送所有状态更新
-            for status in status_updates:
-                yield status
-            
-            # 然后处理消息流
-            try:
-                # 处理消息流的协程
-                async def get_message_stream():
-                    """收集消息流，返回所有token和最终结果"""
-                    tokens = []
-                    final_content = None
-                    first = True
-                    gathered = None
+                        # 处理状态更新 (字符串)
+                        if isinstance(chunk, str):
+                            # 确保每个状态消息都有正确的前缀
+                            if not chunk.startswith("STATUS: ") and not chunk.startswith("ERROR: "):
+                                yield f"STATUS: {chunk}\n\n"
+                            else:
+                                yield f"{chunk}\n\n"
                     
-                    try:
-                        async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
-                            if msg.content:
-                                tokens.append(f"TOKEN: {msg.content}\n\n")  # 修改：\n 改为 \n\n
-                            
-                            if isinstance(msg, AIMessageChunk):
-                                if first:
-                                    gathered = msg
-                                    first = False
-                                else:
-                                    gathered = gathered + msg
+                    # 第二阶段: 处理实际的消息流
+                    async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
+                        # 只处理有内容的消息
+                        if msg.content:
+                            # 发送token
+                            yield f"TOKEN: {msg.content}\n\n"
                         
-                        # 生成最终结果
-                        if gathered and gathered.content:
-                            final_content = f"FINAL: {gathered.content}\n\n"  # 修改：\n 改为 \n\n
-                    except Exception as e:
-                        logger.error(f"消息流处理出错: {str(e)}")
+                        # 收集完整消息
+                        if isinstance(msg, AIMessageChunk):
+                            if first:
+                                gathered_content = msg
+                                first = False
+                            else:
+                                gathered_content = gathered_content + msg
                     
-                    return tokens, final_content
-                
-                # 逐个发送token，确保实时性
-                tokens, final_content = loop.run_until_complete(get_message_stream())
-                for token in tokens:
-                    yield token
-                    # 小延迟，确保客户端收到
-                    loop.run_until_complete(asyncio.sleep(0.01))
-                
-                # 最后发送完整结果
-                if final_content:
-                    yield final_content
-                
-            except Exception as e:
-                error_msg = f"ERROR: 消息流处理异常: {str(e)}\n\n"  # 修改：\n 改为 \n\n
-                logger.error(error_msg)
-                yield error_msg
+                    # 确保FINAL消息是完整的
+                    if gathered_content and gathered_content.content:
+                        final_content = gathered_content.content
+                        yield f"FINAL: {final_content}\n\n"
+                    
+                except Exception as e:
+                    error_msg = f"ERROR: 消息处理异常: {str(e)}"
+                    logger.error(error_msg)
+                    yield f"{error_msg}\n\n"
+            
+            # 执行流处理
+            async_gen = process_stream()
+            
+            # 使用事件循环逐个处理和发送消息
+            while True:
+                try:
+                    item = loop.run_until_complete(async_gen.__anext__())
+                    yield item
+                except StopAsyncIteration:
+                    break
+                except Exception as e:
+                    logger.error(f"流处理出错: {str(e)}")
+                    yield f"ERROR: 流处理异常: {str(e)}\n\n"
+                    break
             
         except Exception as e:
-            # 捕获任何同步代码中的异常
-            error_msg = f"ERROR: 处理请求时出错: {str(e)}\n\n"  # 修改：\n 改为 \n\n
+            error_msg = f"ERROR: 处理请求时出错: {str(e)}"
             logger.error(error_msg)
-            yield error_msg
+            yield f"{error_msg}\n\n"
             
         finally:
             try:
+                if 'loop' in locals() and loop.is_running():
+                    loop.stop()
                 if 'loop' in locals() and not loop.is_closed():
                     loop.close()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"关闭事件循环出错: {str(e)}")
     
     # 返回同步生成器，并设置适当的响应头
     return Response(
