@@ -218,7 +218,7 @@ def ask_agent_stream():
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield "STATUS: 正在初始化请求...\n"
+        yield "STATUS: 正在初始化请求...\n\n"  # 修改：\n 改为 \n\n
         
         try:
             # 创建事件循环
@@ -245,7 +245,7 @@ def ask_agent_stream():
                 llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
-            yield "STATUS: 正在配置模型...\n"
+            yield "STATUS: 正在配置模型...\n\n"  # 修改：\n 改为 \n\n
             
             # 配置agent
             llm_truncation_config = TruncationConfig(
@@ -259,7 +259,7 @@ def ask_agent_stream():
                 main_database=admission_scores_database,
                 llm_truncation_config=llm_truncation_config)
             
-            yield "STATUS: 正在处理Redis数据...\n"
+            yield "STATUS: 正在处理Redis数据...\n\n"  # 修改：\n 改为 \n\n
             
             # 处理Redis相关操作
             def sanitize_value(value):
@@ -295,7 +295,7 @@ def ask_agent_stream():
                 "private_info": user_id
             }
             
-            yield "STATUS: 正在分析您的问题...\n"
+            yield "STATUS: 正在分析您的问题...\n\n"  # 修改：\n 改为 \n\n
             
             # 修复：先处理状态更新
             async def get_status_updates():
@@ -304,7 +304,7 @@ def ask_agent_stream():
                 try:
                     async for chunk in agent.astream(input=_input, stream_mode="custom"):
                         if isinstance(chunk, str) and chunk.startswith("正在"):
-                            status_updates.append(f"STATUS: {chunk}\n")
+                            status_updates.append(f"STATUS: {chunk}\n\n")  # 修改：\n 改为 \n\n
                 except Exception as e:
                     logger.error(f"状态更新收集出错: {str(e)}")
                 return status_updates
@@ -328,7 +328,7 @@ def ask_agent_stream():
                     try:
                         async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
                             if msg.content:
-                                tokens.append(f"TOKEN: {msg.content}\n")
+                                tokens.append(f"TOKEN: {msg.content}\n\n")  # 修改：\n 改为 \n\n
                             
                             if isinstance(msg, AIMessageChunk):
                                 if first:
@@ -339,7 +339,7 @@ def ask_agent_stream():
                         
                         # 生成最终结果
                         if gathered and gathered.content:
-                            final_content = f"FINAL: {gathered.content}\n"
+                            final_content = f"FINAL: {gathered.content}\n\n"  # 修改：\n 改为 \n\n
                     except Exception as e:
                         logger.error(f"消息流处理出错: {str(e)}")
                     
@@ -357,13 +357,13 @@ def ask_agent_stream():
                     yield final_content
                 
             except Exception as e:
-                error_msg = f"ERROR: 消息流处理异常: {str(e)}\n"
+                error_msg = f"ERROR: 消息流处理异常: {str(e)}\n\n"  # 修改：\n 改为 \n\n
                 logger.error(error_msg)
                 yield error_msg
             
         except Exception as e:
             # 捕获任何同步代码中的异常
-            error_msg = f"ERROR: 处理请求时出错: {str(e)}\n"
+            error_msg = f"ERROR: 处理请求时出错: {str(e)}\n\n"  # 修改：\n 改为 \n\n
             logger.error(error_msg)
             yield error_msg
             
