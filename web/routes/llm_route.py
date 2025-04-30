@@ -218,7 +218,7 @@ def ask_agent_stream():
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield "STATUS: 正在初始化请求...\n"
+        yield "STATUS: 正在初始化请求...\n\n"
         
         try:
             # 创建事件循环
