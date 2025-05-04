@@ -201,6 +201,8 @@ async def ask_agent():
 
     return state["messages"][-1].content
 
+
+
 @llm_route_bp.route('/askAgentStream', methods=['POST'])
 def ask_agent_stream():
     """流式返回agent回答的路由，支持状态更新和token级输出"""
@@ -219,7 +221,7 @@ def ask_agent_stream():
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield json.dumps({"type": "status", "content": "正在初始化请求..."}) + "\n"
+        yield json.dumps({"type": "status", "content": "正在初始化请求..."}) + "\n\n"  # 修改: \n -> \n\n
         
         try:
             # 创建事件循环
@@ -246,7 +248,7 @@ def ask_agent_stream():
                 llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
-            yield json.dumps({"type": "status", "content": "正在配置模型..."}) + "\n"
+            yield json.dumps({"type": "status", "content": "正在配置模型..."}) + "\n\n"  # 修改: \n -> \n\n
             
             # 配置agent
             llm_truncation_config = TruncationConfig(
@@ -260,7 +262,7 @@ def ask_agent_stream():
                 main_database=admission_scores_database,
                 llm_truncation_config=llm_truncation_config)
             
-            yield json.dumps({"type": "status", "content": "正在处理Redis数据..."}) + "\n"
+            yield json.dumps({"type": "status", "content": "正在处理Redis数据..."}) + "\n\n"  # 修改: \n -> \n\n
             
             # 处理Redis相关操作
             def sanitize_value(value):
@@ -296,7 +298,7 @@ def ask_agent_stream():
                 "private_info": user_id
             }
             
-            yield json.dumps({"type": "status", "content": "正在分析您的问题..."}) + "\n"
+            yield json.dumps({"type": "status", "content": "正在分析您的问题..."}) + "\n\n"  # 修改: \n -> \n\n
             
             # 收集完整内容的缓冲区
             final_content_buffer = ""
@@ -311,14 +313,14 @@ def ask_agent_stream():
                     async for chunk in agent.astream(input=_input, stream_mode="custom"):
                         # 处理状态更新 (字符串)
                         if isinstance(chunk, str):
-                            yield json.dumps({"type": "status", "content": chunk}) + "\n"
+                            yield json.dumps({"type": "status", "content": chunk}) + "\n\n"  # 修改: \n -> \n\n
                     
                     # 第二阶段: 处理实际的消息流
                     async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
                         # 只处理有内容的消息
                         if msg.content:
                             # 发送token，确保内容不受特殊字符影响
-                            yield json.dumps({"type": "token", "content": msg.content}) + "\n"
+                            yield json.dumps({"type": "token", "content": msg.content}) + "\n\n"  # 修改: \n -> \n\n
                         
                         # 收集完整消息
                         if isinstance(msg, AIMessageChunk):
@@ -331,12 +333,12 @@ def ask_agent_stream():
                     # 确保FINAL消息是完整的，在最后一次性发送
                     if gathered_content and gathered_content.content:
                         # 确保JSON格式化正确处理任何特殊字符
-                        yield json.dumps({"type": "final", "content": gathered_content.content}) + "\n"
+                        yield json.dumps({"type": "final", "content": gathered_content.content}) + "\n\n"  # 修改: \n -> \n\n
                     
                 except Exception as e:
                     error_msg = f"消息处理异常: {str(e)}"
                     logger.error(error_msg)
-                    yield json.dumps({"type": "error", "content": error_msg}) + "\n"
+                    yield json.dumps({"type": "error", "content": error_msg}) + "\n\n"  # 修改: \n -> \n\n
             
             # 执行流处理
             async_gen = process_stream()
@@ -350,13 +352,13 @@ def ask_agent_stream():
                     break
                 except Exception as e:
                     logger.error(f"流处理出错: {str(e)}")
-                    yield json.dumps({"type": "error", "content": f"流处理异常: {str(e)}"}) + "\n"
+                    yield json.dumps({"type": "error", "content": f"流处理异常: {str(e)}"}) + "\n\n"  # 修改: \n -> \n\n
                     break
             
         except Exception as e:
             error_msg = f"处理请求时出错: {str(e)}"
             logger.error(error_msg)
-            yield json.dumps({"type": "error", "content": error_msg}) + "\n"
+            yield json.dumps({"type": "error", "content": error_msg}) + "\n\n"  # 修改: \n -> \n\n
             
         finally:
             try:
