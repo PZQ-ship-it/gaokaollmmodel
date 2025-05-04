@@ -320,7 +320,9 @@ def ask_agent_stream():
                     if msg.content:
                         # 确保信息是字符串并可JSON序列化
                         safe_content = str(msg.content)
-                        yield f"data: {json.dumps({'type': 'token', 'content': safe_content})}\n\n"
+                        # 跳过最后一条完整的 token
+                        if not metadata.get("is_final", False):  # 添加条件，跳过最后的完整 token
+                            yield f"data: {json.dumps({'type': 'token', 'content': safe_content})}\n\n"
                     
                     # 收集完整消息
                     if isinstance(msg, AIMessageChunk):
