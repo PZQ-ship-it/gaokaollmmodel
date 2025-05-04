@@ -215,14 +215,15 @@ def ask_agent_stream():
     elective_subjects = raw_data.get('elective_subjects')
     province_id = raw_data.get('province_id')
     content = raw_data.get('content')
-    history = raw_data.get('history')
+    history = raw_data.get('history', [])
     agent_type = raw_data.get('agent_type', 0)
     
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield json.dumps({"type": "status", "content": "正在初始化请求..."}) + "\n\n"  # 修改: \n -> \n\n
+        yield f"data: {json.dumps({'type': 'status', 'content': '正在初始化请求...'})}\n\n"
         
+        loop = None
         try:
             # 创建事件循环
             loop = asyncio.new_event_loop()
@@ -248,7 +249,7 @@ def ask_agent_stream():
                 llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
-            yield json.dumps({"type": "status", "content": "正在配置模型..."}) + "\n\n"  # 修改: \n -> \n\n
+            yield f"data: {json.dumps({'type': 'status', 'content': '正在配置模型...'})}\n\n"
             
             # 配置agent
             llm_truncation_config = TruncationConfig(
@@ -262,7 +263,7 @@ def ask_agent_stream():
                 main_database=admission_scores_database,
                 llm_truncation_config=llm_truncation_config)
             
-            yield json.dumps({"type": "status", "content": "正在处理Redis数据..."}) + "\n\n"  # 修改: \n -> \n\n
+            yield f"data: {json.dumps({'type': 'status', 'content': '正在处理Redis数据...'})}\n\n"
             
             # 处理Redis相关操作
             def sanitize_value(value):
@@ -298,47 +299,44 @@ def ask_agent_stream():
                 "private_info": user_id
             }
             
-            yield json.dumps({"type": "status", "content": "正在分析您的问题..."}) + "\n\n"  # 修改: \n -> \n\n
+            yield f"data: {json.dumps({'type': 'status', 'content': '正在分析您的问题...'})}\n\n"
             
             # 收集完整内容的缓冲区
-            final_content_buffer = ""
+            final_content = ""
             
-            # 重写: 使用单一astream流，统一处理所有类型的消息
+            # 定义处理流的异步函数
             async def process_stream():
+                nonlocal final_content
                 gathered_content = None
                 first = True
                 
-                try:
-                    # 第一阶段: 处理状态更新
-                    async for chunk in agent.astream(input=_input, stream_mode="custom"):
-                        # 处理状态更新 (字符串)
-                        if isinstance(chunk, str):
-                            yield json.dumps({"type": "status", "content": chunk}) + "\n\n"  # 修改: \n -> \n\n
+                # 第一阶段: 处理状态更新
+                async for chunk in agent.astream(input=_input, stream_mode="custom"):
+                    if isinstance(chunk, str):
+                        yield f"data: {json.dumps({'type': 'status', 'content': chunk})}\n\n"
+                
+                # 第二阶段: 处理实际的消息流
+                async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
+                    if msg.content:
+                        # 确保信息是字符串并可JSON序列化
+                        safe_content = str(msg.content)
+                        yield f"data: {json.dumps({'type': 'token', 'content': safe_content})}\n\n"
                     
-                    # 第二阶段: 处理实际的消息流
-                    async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
-                        # 只处理有内容的消息
-                        if msg.content:
-                            # 发送token，确保内容不受特殊字符影响
-                            yield json.dumps({"type": "token", "content": msg.content}) + "\n\n"  # 修改: \n -> \n\n
-                        
-                        # 收集完整消息
-                        if isinstance(msg, AIMessageChunk):
-                            if first:
-                                gathered_content = msg
-                                first = False
-                            else:
-                                gathered_content = gathered_content + msg
-                    
-                    # 确保FINAL消息是完整的，在最后一次性发送
-                    if gathered_content and gathered_content.content:
-                        # 确保JSON格式化正确处理任何特殊字符
-                        yield json.dumps({"type": "final", "content": gathered_content.content}) + "\n\n"  # 修改: \n -> \n\n
-                    
-                except Exception as e:
-                    error_msg = f"消息处理异常: {str(e)}"
-                    logger.error(error_msg)
-                    yield json.dumps({"type": "error", "content": error_msg}) + "\n\n"  # 修改: \n -> \n\n
+                    # 收集完整消息
+                    if isinstance(msg, AIMessageChunk):
+                        if first:
+                            gathered_content = msg
+                            first = False
+                        else:
+                            gathered_content = gathered_content + msg
+                
+                # 在流结束时发送完整内容
+                if gathered_content and gathered_content.content:
+                    final_content = str(gathered_content.content)
+                    yield f"data: {json.dumps({'type': 'final', 'content': final_content})}\n\n"
+                
+                # 确保发送结束标记
+                yield f"data: {json.dumps({'type': 'done'})}\n\n"
             
             # 执行流处理
             async_gen = process_stream()
@@ -349,33 +347,41 @@ def ask_agent_stream():
                     item = loop.run_until_complete(async_gen.__anext__())
                     yield item
                 except StopAsyncIteration:
+                    # 正常结束，发送最终的完成标记
+                    yield f"data: {json.dumps({'type': 'complete', 'content': final_content})}\n\n"
                     break
                 except Exception as e:
                     logger.error(f"流处理出错: {str(e)}")
-                    yield json.dumps({"type": "error", "content": f"流处理异常: {str(e)}"}) + "\n\n"  # 修改: \n -> \n\n
+                    yield f"data: {json.dumps({'type': 'error', 'content': f'流处理异常: {str(e)}'})}\n\n"
+                    yield f"data: {json.dumps({'type': 'done'})}\n\n"
                     break
             
         except Exception as e:
             error_msg = f"处理请求时出错: {str(e)}"
             logger.error(error_msg)
-            yield json.dumps({"type": "error", "content": error_msg}) + "\n\n"  # 修改: \n -> \n\n
+            yield f"data: {json.dumps({'type': 'error', 'content': error_msg})}\n\n"
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
             
         finally:
-            try:
-                if 'loop' in locals() and loop.is_running():
-                    loop.stop()
-                if 'loop' in locals() and not loop.is_closed():
-                    loop.close()
-            except Exception as e:
-                logger.error(f"关闭事件循环出错: {str(e)}")
+            # 确保事件循环被正确关闭
+            if loop:
+                try:
+                    if not loop.is_closed():
+                        pending_tasks = asyncio.all_tasks(loop)
+                        if pending_tasks:
+                            loop.run_until_complete(asyncio.gather(*pending_tasks))
+                        loop.close()
+                except Exception as e:
+                    logger.error(f"关闭事件循环出错: {str(e)}")
     
-    # 返回同步生成器，并设置适当的响应头
+    # 返回同步生成器，使用正确的 SSE MIME 类型
     return Response(
         sync_generator(), 
-        mimetype='application/x-ndjson',  # 使用新行分隔的JSON格式
+        mimetype='text/event-stream',  # 使用标准 SSE MIME 类型
         headers={
             'Cache-Control': 'no-cache, no-transform',
             'X-Accel-Buffering': 'no',  
-            'Connection': 'keep-alive'
+            'Connection': 'keep-alive',
+            'Content-Type': 'text/event-stream; charset=utf-8'
         }
     )
