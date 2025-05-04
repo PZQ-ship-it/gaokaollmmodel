@@ -1,5 +1,6 @@
 from flask import Blueprint, request, Response, jsonify
 import redis
+import json
 # from departed.chains import chain
 # from departed.prompt_template import prompt
 # from departed.llm_api import llm_api
@@ -218,7 +219,7 @@ def ask_agent_stream():
     def sync_generator():
         """同步生成器函数，用于流式响应"""
         # 直接发送一个初始状态，测试连接是否正常
-        yield "STATUS: 正在初始化请求...\n\n"
+        yield json.dumps({"type": "status", "content": "正在初始化请求..."}) + "\n"
         
         try:
             # 创建事件循环
@@ -245,7 +246,7 @@ def ask_agent_stream():
                 llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
-            yield "STATUS: 正在配置模型...\n\n"
+            yield json.dumps({"type": "status", "content": "正在配置模型..."}) + "\n"
             
             # 配置agent
             llm_truncation_config = TruncationConfig(
@@ -259,7 +260,7 @@ def ask_agent_stream():
                 main_database=admission_scores_database,
                 llm_truncation_config=llm_truncation_config)
             
-            yield "STATUS: 正在处理Redis数据...\n\n"
+            yield json.dumps({"type": "status", "content": "正在处理Redis数据..."}) + "\n"
             
             # 处理Redis相关操作
             def sanitize_value(value):
@@ -295,30 +296,29 @@ def ask_agent_stream():
                 "private_info": user_id
             }
             
-            yield "STATUS: 正在分析您的问题...\n\n"
+            yield json.dumps({"type": "status", "content": "正在分析您的问题..."}) + "\n"
+            
+            # 收集完整内容的缓冲区
+            final_content_buffer = ""
             
             # 重写: 使用单一astream流，统一处理所有类型的消息
             async def process_stream():
-                final_content = ""
                 gathered_content = None
                 first = True
                 
                 try:
+                    # 第一阶段: 处理状态更新
                     async for chunk in agent.astream(input=_input, stream_mode="custom"):
                         # 处理状态更新 (字符串)
                         if isinstance(chunk, str):
-                            # 确保每个状态消息都有正确的前缀
-                            if not chunk.startswith("STATUS: ") and not chunk.startswith("ERROR: "):
-                                yield f"STATUS: {chunk}\n\n"
-                            else:
-                                yield f"{chunk}\n\n"
+                            yield json.dumps({"type": "status", "content": chunk}) + "\n"
                     
                     # 第二阶段: 处理实际的消息流
                     async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
                         # 只处理有内容的消息
                         if msg.content:
-                            # 发送token
-                            yield f"TOKEN: {msg.content}\n\n"
+                            # 发送token，确保内容不受特殊字符影响
+                            yield json.dumps({"type": "token", "content": msg.content}) + "\n"
                         
                         # 收集完整消息
                         if isinstance(msg, AIMessageChunk):
@@ -328,15 +328,15 @@ def ask_agent_stream():
                             else:
                                 gathered_content = gathered_content + msg
                     
-                    # 确保FINAL消息是完整的
+                    # 确保FINAL消息是完整的，在最后一次性发送
                     if gathered_content and gathered_content.content:
-                        final_content = gathered_content.content
-                        yield f"FINAL: {final_content}\n\n"
+                        # 确保JSON格式化正确处理任何特殊字符
+                        yield json.dumps({"type": "final", "content": gathered_content.content}) + "\n"
                     
                 except Exception as e:
-                    error_msg = f"ERROR: 消息处理异常: {str(e)}"
+                    error_msg = f"消息处理异常: {str(e)}"
                     logger.error(error_msg)
-                    yield f"{error_msg}\n\n"
+                    yield json.dumps({"type": "error", "content": error_msg}) + "\n"
             
             # 执行流处理
             async_gen = process_stream()
@@ -350,13 +350,13 @@ def ask_agent_stream():
                     break
                 except Exception as e:
                     logger.error(f"流处理出错: {str(e)}")
-                    yield f"ERROR: 流处理异常: {str(e)}\n\n"
+                    yield json.dumps({"type": "error", "content": f"流处理异常: {str(e)}"}) + "\n"
                     break
             
         except Exception as e:
-            error_msg = f"ERROR: 处理请求时出错: {str(e)}"
+            error_msg = f"处理请求时出错: {str(e)}"
             logger.error(error_msg)
-            yield f"{error_msg}\n\n"
+            yield json.dumps({"type": "error", "content": error_msg}) + "\n"
             
         finally:
             try:
@@ -370,7 +370,7 @@ def ask_agent_stream():
     # 返回同步生成器，并设置适当的响应头
     return Response(
         sync_generator(), 
-        mimetype='text/event-stream',
+        mimetype='application/x-ndjson',  # 使用新行分隔的JSON格式
         headers={
             'Cache-Control': 'no-cache, no-transform',
             'X-Accel-Buffering': 'no',  
