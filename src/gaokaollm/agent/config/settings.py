@@ -11,6 +11,16 @@ MYSQL_PORT = 9306
 MYSQL_USER = "root"
 MYSQL_PASSWORD = "gaokaollmmodel2024!"
 MYSQL_DB = "gaokao_llm"
+
+# 添加以下配置到文件末尾
+
+# 测试环境MySQL配置
+TEST_MYSQL_HOST = "120.55.65.148"  # 与生产环境相同的主机
+TEST_MYSQL_PORT = 9306             # 与生产环境相同的端口
+TEST_MYSQL_USER = "gaokaotest"     # 测试环境用户名（假设没有空格）
+TEST_MYSQL_PASSWORD = "gaokaollmmodeltest!"
+TEST_MYSQL_DB = "gaokao_llm_test"  # 测试数据库名
+
 OLLAMA_API_URL = "http://localhost:11434"
 TRACKING_FILE_PATH = "track_data"
 
@@ -22,6 +32,11 @@ POSTGRES_DB = "gaokaodb"
 REDIS_HOST = 'localhost'
 REDIS_PORT = 6379
 REDIS_PASSWORD = 'gaokaollmmodel2024redis!'
+
+# 添加以下配置
+TEST_REDIS_HOST = 'localhost'
+TEST_REDIS_PORT = 6380  # 使用不同端口
+TEST_REDIS_PASSWORD = 'gaokaollmmodel2024redistest!'  
 
 SCHOOL_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/school.txt"
 MAJOR_FILE_PATH = r"/home/ubuntu/code/pzq/gaokaollmmodel/preload_data/major.txt"
