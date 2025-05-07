@@ -346,4 +346,3 @@ class RedisAccessor:
         return valid_vectors
     
     # 在函数中使用
-    
