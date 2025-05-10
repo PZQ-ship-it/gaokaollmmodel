@@ -23,7 +23,8 @@ from src.gaokaollm.utils.tools import preprocess_func_jieba_keyword_tfidf
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.agent import create_gaokao_agent
 from src.gaokaollm.agent.config.truncationConfig import TruncationConfig
-from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+# from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+from src.gaokaollm.agent.rag.factory_registry import FactoryRegistry
 from langchain_core.messages import HumanMessage, AIMessageChunk
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
@@ -167,7 +168,7 @@ async def ask_agent():
     print("redis_data", redis_data)
     
     # 使用封装好的 RedisDatabase 进行操作
-    redis_db = RedisDatabase()
+    redis_db = FactoryRegistry.get_redis_database()
     current_data = redis_db.get_key(user_id)
     print("get_key", current_data)
     
@@ -280,7 +281,7 @@ def ask_agent_stream():
             update_time_in = sanitize_time(raw_data.get('user_info_update_at'))
             redis_data["update_time"] = update_time_in
             
-            redis_db = RedisDatabase()
+            redis_db = FactoryRegistry.get_redis_database()
             current_data = redis_db.get_key(user_id)
             
             need_update = False

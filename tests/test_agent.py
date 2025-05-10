@@ -21,7 +21,11 @@ from datetime import date
 import asyncio
 from src.gaokaollm.agent.rag.mixrag.manager import VectorDatabaseManager
 from src.gaokaollm.utils.tools import save_class_help_to_log
-from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+# from src.gaokaollm.agent.rag.mixrag.database_redis import RedisDatabase
+from src.gaokaollm.utils.env_utils import activate_test_environment
+from src.gaokaollm.agent.rag.factory_registry import FactoryRegistry
+
+activate_test_environment()
 
 async def main() -> None:
 
@@ -56,7 +60,7 @@ async def main() -> None:
     )
 
     # 构造测试用的键值对，键设为 "test"，值各字段初始化为空
-    redis_db = RedisDatabase()
+    redis_db = FactoryRegistry.get_redis_database()
     test_uid = "test"
     empty_value = {
         "province_id": "3",

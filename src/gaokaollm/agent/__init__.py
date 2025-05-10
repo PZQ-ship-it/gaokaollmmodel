@@ -47,14 +47,15 @@ from src.gaokaollm.agent.chains.filter_chain import create_filter_generator
 from src.gaokaollm.agent.chains.rewrite_chain import create_rewrite_generator,create_aggregation_generator,create_intercept_generator,create_summary_generator
 from src.gaokaollm.agent.prompt_generators import generate_safety_prompt,generate_get_message_prompt, generate_designed_agent_prompt, generate_not_support_prompt, generate_wrong_message_prompt, generate_high_or_low_score_agent_prompt, generate_low_score_prompt, generate_subject_requirement_prompt, generate_university_score_prompt,generate_combined_prompt
 from src.gaokaollm.agent.rag.mixrag.vector_database_base import VectorDatabaseBase
-from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
+# from src.gaokaollm.agent.rag.sqlrag.sqlManager import SqlManager
+from src.gaokaollm.agent.rag.factory_registry import FactoryRegistry
 # from src.gaokaollm.utils.Logger import get_logger
 from src.gaokaollm.utils.tools import get_all_user_inputs,check_score_valid,check_elective_subjects_valid,get_province_name,check_score_low,province_score_line_dic,extract_all_fields_from_filter
 from src.gaokaollm.agent.rag.mixrag.postgresManager import DatabaseManager
 from src.gaokaollm.model.rerank_model import CustomReranker
 from src.gaokaollm.agent.chains.university_score_chain import create_university_score_classifier
 from src.gaokaollm.agent.chains.subject_requirement_chain import create_subject_requirement_classifier
-from src.gaokaollm.agent.rag.mixrag.database_redis import RedisAccessor
+# from src.gaokaollm.agent.rag.mixrag.database_redis import RedisAccessor
 from src.gaokaollm.agent.rag.mixrag.entity import EntityManager  # 新增导入
 from src.gaokaollm.utils.timer import time_this, time_block, global_timer
 
@@ -271,7 +272,7 @@ def create_gaokao_agent(
         print("提取的字段:", fields)
         
         # 3. 使用RedisAccessor进行字段更新
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
         info_msgs = ""
         
         # 4. 更新提取的所有字段到Redis
@@ -446,7 +447,7 @@ def create_gaokao_agent(
         private_info = state["private_info"]
         
         # 获取 Redis 中存储的信息
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
         redis_school = redis_accessor.get_field("school")
         redis_major = redis_accessor.get_field("major")
         redis_province = redis_accessor.get_field("province_id")
@@ -628,7 +629,7 @@ def create_gaokao_agent(
                 if not entity_exists:
                     # 从Redis获取学校和专业信息
                     private_info = state["private_info"]
-                    redis_accessor = RedisAccessor(private_info)
+                    redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
                     school = redis_accessor.get_field("school")
                     major = redis_accessor.get_field("major")
                     
@@ -652,7 +653,7 @@ def create_gaokao_agent(
                                 # 如果没有info字段，则需要检查是否需要检索
                                 # 检查Redis中的必要字段
                                 private_info = state["private_info"]
-                                redis_accessor = RedisAccessor(private_info)
+                                redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
                                 required_keys = ["score", "province_id", "elective_subjects"]
                                 missing_keys = [key for key in required_keys if not redis_accessor.get_field(key)]
                                 
@@ -718,7 +719,7 @@ def create_gaokao_agent(
                             # 如果没有info字段，则需要检查是否需要检索
                             # 检查Redis中的必要字段
                             private_info = state["private_info"]
-                            redis_accessor = RedisAccessor(private_info)
+                            redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
                             required_keys = ["score", "province_id", "elective_subjects"]
                             missing_keys = [key for key in required_keys if not redis_accessor.get_field(key)]
                             
@@ -738,7 +739,7 @@ def create_gaokao_agent(
         
         private_info = state["private_info"]
         # 使用 RedisAccessor 来获取 Redis 中存储的关键词
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
         score_str = redis_accessor.get_field("score")
         province_str = redis_accessor.get_field("province_id")
         subjects_str = redis_accessor.get_field("elective_subjects")
@@ -900,7 +901,7 @@ def create_gaokao_agent(
                 return {"messages": [last_message]}
                 
         # 使用RedisAccessor获取存储的信息
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
         
         # 获取学校和专业信息
         university = redis_accessor.get_field("school")
@@ -1019,7 +1020,7 @@ def create_gaokao_agent(
                 return {"messages": [last_message]}
                 
         # 从Redis获取信息
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
         
         # 获取学校和专业信息
         university = redis_accessor.get_field("school")
@@ -1151,7 +1152,7 @@ def create_gaokao_agent(
         messages = state["messages"][:]
         last_message = state["messages"][-1]
         private_info = state["private_info"]
-        redis_accessor = RedisAccessor(private_info)
+        redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
     
         # 获取用户基本信息（一次性获取避免重复访问Redis）
         user_score = redis_accessor.get_field("score") or "未提供"
@@ -1258,7 +1259,7 @@ def create_gaokao_agent(
             if "非法" in info:
                 print("----非法输入----\n", info)
                 private_info = state["private_info"]
-                redis_accessor = RedisAccessor(private_info)
+                redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
                 province_str = redis_accessor.get_field("province_id")
                 if not province_str:
                     province_str = "未知"
@@ -1277,7 +1278,7 @@ def create_gaokao_agent(
             elif "分数过低" in info:
                 # 获取用户省份和分数信息
                 private_info = state["private_info"]
-                redis_accessor = RedisAccessor(private_info)
+                redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
                 
                 # 获取省份信息
                 province_id_str = redis_accessor.get_field("province_id")
