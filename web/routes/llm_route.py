@@ -295,6 +295,7 @@ def ask_agent_stream():
                 
             # 拼接历史和用户问题
             messages = concat_history_and_content(history, content)
+            stream_config = {"stream": True}
             _input = {
                 "messages": messages,
                 "private_info": user_id
@@ -306,26 +307,26 @@ def ask_agent_stream():
             final_content = ""
             
             # 定义处理流的异步函数
-            async def process_stream():
+            async def process_stream(input_data, config=None):
                 nonlocal final_content
                 gathered_content = None
                 first = True
                 
                 # 第一阶段: 处理状态更新
-                async for chunk in agent.astream(input=_input, stream_mode="custom"):
+                async for chunk in agent.astream(input=input_data, stream_mode="custom", config=config):
                     if isinstance(chunk, str):
                         yield f"data: {json.dumps({'type': 'status', 'content': chunk})}\n\n"
                 
                 # 第二阶段: 处理实际的消息流
-                async for msg, metadata in agent.astream(input=_input, stream_mode="messages"):
-                    if msg.content:
-                        # 确保信息是字符串并可JSON序列化
-                        safe_content = str(msg.content)
-                        # 跳过最后一条完整的 token
-                        yield f"data: {json.dumps({'type': 'token', 'content': safe_content})}\n\n"
-                    
-                    # 收集完整消息
+                async for msg, metadata in agent.astream(input=input_data, stream_mode="messages", config=config):
+                    # 只处理AI生成的消息块，过滤掉用户输入和系统消息
                     if isinstance(msg, AIMessageChunk):
+                        if msg.content:
+                            # 确保是AI生成的内容片段才输出为token
+                            safe_content = str(msg.content)
+                            yield f"data: {json.dumps({'type': 'token', 'content': safe_content})}\n\n"
+                        
+                        # 收集完整消息
                         if first:
                             gathered_content = msg
                             first = False
@@ -341,7 +342,7 @@ def ask_agent_stream():
                 yield f"data: {json.dumps({'type': 'done'})}\n\n"
             
             # 执行流处理
-            async_gen = process_stream()
+            async_gen = process_stream(_input, stream_config)
             
             # 使用事件循环逐个处理和发送消息
             while True:

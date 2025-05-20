@@ -30,7 +30,7 @@ activate_test_environment()
 async def main() -> None:
 
     llm = ChatOllama(
-        model="qwen2.5:7b",
+        model="qwen3:4b",
         temperature=0.0
         # stream=True
     )
