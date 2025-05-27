@@ -31,14 +31,15 @@ async def main() -> None:
 
     llm = ChatOllama(
         model="qwen3:4b",
+        # model = "qwen2.5:7b",
         temperature=0.0
         # stream=True
     )
-    # core_llm = ChatOllama(
-    #     # model='deepseek-r1:14b',
-    #     model = "qwen2.5:7b",
-    #     temperature=0.0
-    # )
+    core_llm = ChatOllama(
+        model='qwen3:8b',
+        #model = "qwen2.5:7b",
+        temperature=0.0
+    )
     # llm = ChatOpenAI(
     #     openai_api_base='https://dashscope.aliyuncs.com/compatible-mode/v1',
     #     openai_api_key='sk-c34e453855ab40119d73c61839451f15',
@@ -47,7 +48,7 @@ async def main() -> None:
     #     verbose=True,
     # )
 
-    core_llm = llm
+    #core_llm = llm
 
     checkpointer = None
     admission_scores_database = VectorDatabaseManager.get_database("admission_scores_cn")
