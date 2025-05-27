@@ -25,6 +25,13 @@ from src.gaokaollm.utils.tools import save_class_help_to_log
 from src.gaokaollm.utils.env_utils import activate_test_environment
 from src.gaokaollm.agent.rag.factory_registry import FactoryRegistry
 
+# ADD
+from langfuse.callback import CallbackHandler
+os.environ["LANGFUSE_PUBLIC_KEY"] = "pk-lf-60d8b07b-cd85-4538-b0f9-5bd0c94a2510"
+os.environ["LANGFUSE_SECRET_KEY"] = "sk-lf-58237031-59cc-4ad2-b103-20b4795e3edf"
+os.environ["LANGFUSE_HOST"] = "https://cloud.langfuse.com"
+langfuse_handler = CallbackHandler()
+
 activate_test_environment()
 
 async def main() -> None:
@@ -163,7 +170,10 @@ async def main() -> None:
         _input = {"messages": [message],
                   "private_info": private_info}
         #   # 非流式调用
-        state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
+        # state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}})
+        state = await agent.ainvoke(input=_input, config={"configurable": {"thread_id": thread_id}, 
+                                                          "callbacks": [langfuse_handler]
+                                                         })
         print(state["messages"][-1].content)
         
 #   # 将 state["messages"] 写入 log.txt

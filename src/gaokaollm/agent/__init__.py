@@ -118,7 +118,8 @@ def create_gaokao_agent(
     open_question_classification_classifier = None
     score_question_classification_classifier = None
     close_question_detail_classification_classifier = None
-
+    
+    # 需要做意图识别
     if intention_recognition:
         @time_this("create_intention_recognition_classifier")
         def wrapped_create_intention_recognition_classifier(llm):
@@ -731,9 +732,10 @@ def create_gaokao_agent(
                         last_message.additional_kwargs["retriever"] = "不需要检索"
             return {"messages": [last_message]}             
         return {"messages": []}
-
+    # ADD
     @time_this("designed_retriever_node")
-    async def designed_retriever_node(state: agentState):
+    async def designed_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在定制检索节点…")
         print('designed retriever using redis keywords')
         db_manager = DatabaseManager()
         
@@ -883,9 +885,10 @@ def create_gaokao_agent(
                 SystemMessage(content="\n".join(volunteer_list))
             ]
         }
-    
+    # ADD
     @time_this("combined_retriever_node") 
-    async def combined_retriever_node(state: agentState):
+    async def combined_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在进行复合检索…")
         print('combined retriever for both score and subject requirements')
         db_manager = DatabaseManager()
         
@@ -992,15 +995,17 @@ def create_gaokao_agent(
         content = "未能识别您查询的信息，请提供明确的大学名称或专业名称。"    
         db_manager.close()
         return {"messages": [SystemMessage(content=content)]}
- 
+    # ADD
     # 查询大学分数线信息
     @time_this("university_score_retriever_node")
-    async def university_score_retriever_node(state: agentState):
+    async def university_score_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在进行分数检索…")
         print('university score retriever')
         return await university_score_subject_requirement_criteria_func(state, "university_score")    
-
+    # ADD
     @time_this("subject_requirement_retriever_node")
-    async def subject_requirement_retriever_node(state: agentState):
+    async def subject_requirement_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在进行选课要求检索…")
         print('subject requirement retriever')
         return await university_score_subject_requirement_criteria_func(state, "subject_requirement")
     
@@ -1153,9 +1158,6 @@ def create_gaokao_agent(
         last_message = state["messages"][-1]
         private_info = state["private_info"]
         redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
-
-        # 检查是否为流式调用
-        is_streaming = config.get("stream", False) if config else False
     
         # 获取用户基本信息（一次性获取避免重复访问Redis）
         user_score = redis_accessor.get_field("score") or "未提供"
@@ -1382,7 +1384,6 @@ def create_gaokao_agent(
             windowed_messages = messages
 
         print("windowed_messages:", windowed_messages)
-        # 调用LLM生成回答
         with time_block("llm_call_agent"):
             agent_output = await agent.ainvoke(
                 {
@@ -1390,22 +1391,11 @@ def create_gaokao_agent(
                 },
                 config
             )
-        
-        # 关键修改：如果是流式调用，返回空内容或占位符，避免重复
-        if is_streaming:
-            print("流式调用中，返回占位符内容")
-            return {"messages":[
-                AIMessage(
-                    content=""
-                )
-            ]}
-        else:
-            # 非流式调用，返回完整内容
-            return {"messages":[
-                AIMessage(
-                    content=agent_output
-                )
-            ]}
+        return {"messages":[
+            AIMessage(
+                content=agent_output
+            )
+        ]}
 
     def security_selector(state: agentState) -> Literal["state_trace_node", "agent_node"]:
         last_message = state["messages"][-1]
