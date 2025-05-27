@@ -117,7 +117,7 @@ async def ask_agent():
     print("history", history)
 
     if agent_type == 0:
-        llm = ChatOllama(model="qwen3:4b",
+        llm = ChatOllama(model="qwen2.5:7b",
                         temperature=0.0)
         core_llm = llm
     elif agent_type == 1:
@@ -130,12 +130,12 @@ async def ask_agent():
         )
         core_llm = llm
     elif agent_type == 2:
-        llm = ChatOllama(model="qwen3:4b",
+        llm = ChatOllama(model="qwen2.5:7b",
                          temperature=0.0)
         core_llm = ChatOllama(model="deepseek-r1:14b",
                               temperature=0.0)
     else:
-        llm = ChatOllama(model="qwen3:4b",
+        llm = ChatOllama(model="qwen2.5:7b",
                         temperature=0.0)
         core_llm = llm
     
@@ -232,7 +232,7 @@ def ask_agent_stream():
             
             # 初始化模型
             if agent_type == 0:
-                llm = ChatOllama(model="qwen3:4b", temperature=0.0)
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             elif agent_type == 1:
                 llm = ChatOpenAI(
@@ -244,10 +244,10 @@ def ask_agent_stream():
                 )
                 core_llm = llm
             elif agent_type == 2:
-                llm = ChatOllama(model="qwen3:4b", temperature=0.0)
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = ChatOllama(model="deepseek-r1:14b", temperature=0.0)
             else:
-                llm = ChatOllama(model="qwen3:4b", temperature=0.0)
+                llm = ChatOllama(model="qwen2.5:7b", temperature=0.0)
                 core_llm = llm
             
             yield f"data: {json.dumps({'type': 'status', 'content': '正在配置模型...'})}\n\n"
