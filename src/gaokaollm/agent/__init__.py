@@ -1158,6 +1158,8 @@ def create_gaokao_agent(
         last_message = state["messages"][-1]
         private_info = state["private_info"]
         redis_accessor = FactoryRegistry.get_redis_accessor(private_info)
+
+        is_streaming = config.get("stream", False) if config else False
     
         # 获取用户基本信息（一次性获取避免重复访问Redis）
         user_score = redis_accessor.get_field("score") or "未提供"
@@ -1391,12 +1393,21 @@ def create_gaokao_agent(
                 },
                 config
             )
-        return {"messages":[
-            AIMessage(
-                content=agent_output
-            )
-        ]}
-
+        # 关键修改：如果是流式调用，返回空内容或占位符，避免重复
+        if is_streaming:
+            print("流式调用中，返回占位符内容")
+            return {"messages":[
+                AIMessage(
+                    content=""
+                )
+            ]}
+        else:
+            # 非流式调用，返回完整内容
+            return {"messages":[
+                AIMessage(
+                    content=agent_output
+                )
+            ]}
     def security_selector(state: agentState) -> Literal["state_trace_node", "agent_node"]:
         last_message = state["messages"][-1]
         if last_message.additional_kwargs.get("safety"):
