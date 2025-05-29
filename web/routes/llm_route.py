@@ -366,13 +366,31 @@ def ask_agent_stream():
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
             
         finally:
-            # 确保事件循环被正确关闭
+            # 修改：更安全地关闭事件循环
             if loop:
                 try:
+                    # 首先取消所有正在运行的任务
                     if not loop.is_closed():
                         pending_tasks = asyncio.all_tasks(loop)
                         if pending_tasks:
-                            loop.run_until_complete(asyncio.gather(*pending_tasks))
+                            # 为每个任务设置一个超时，避免卡住
+                            for task in pending_tasks:
+                                if not task.done() and not task.cancelled():
+                                    try:
+                                        task.cancel()
+                                    except Exception as e:
+                                        logger.error(f"取消任务出错: {str(e)}")
+                                        
+                        # 给任务一点时间完成取消操作
+                        if pending_tasks:
+                            try:
+                                loop.run_until_complete(asyncio.wait(pending_tasks, timeout=2.0))
+                            except (asyncio.CancelledError, concurrent.futures.CancelledError):
+                                logger.info("任务已取消")
+                            except Exception as e:
+                                logger.error(f"等待任务完成时出错: {str(e)}")
+                        
+                        # 最后关闭循环
                         loop.close()
                 except Exception as e:
                     logger.error(f"关闭事件循环出错: {str(e)}")
