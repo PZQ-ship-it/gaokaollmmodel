@@ -604,7 +604,7 @@ def create_gaokao_agent(
     
     @time_this("intention_recognition_node")
     async def intention_recognition_node(state: agentState,writer: StreamWriter):
-        writer("正在检索相关信息以优化回答…")
+        writer("正在识别用户意图…")
         print("entering intention_recognition_node...")
         if intention_recognition_classifier is not None:
             last_message = state["messages"][-1]
@@ -733,7 +733,8 @@ def create_gaokao_agent(
         return {"messages": []}
 
     @time_this("designed_retriever_node")
-    async def designed_retriever_node(state: agentState):
+    async def designed_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在检索相关信息以优化回答…")
         print('designed retriever using redis keywords')
         db_manager = DatabaseManager()
         
@@ -885,7 +886,8 @@ def create_gaokao_agent(
         }
     
     @time_this("combined_retriever_node") 
-    async def combined_retriever_node(state: agentState):
+    async def combined_retriever_node(state: agentState, writer: StreamWriter):
+        writer("正在综合检索相关信息以优化回答…")
         print('combined retriever for both score and subject requirements')
         db_manager = DatabaseManager()
         
@@ -1148,7 +1150,8 @@ def create_gaokao_agent(
 
     # 修改agent_node函数相关部分
     @time_this("agent_node")
-    async def agent_node(state: agentState, config: RunnableConfig):
+    async def agent_node(state: agentState, config: RunnableConfig, writer: StreamWriter):
+        writer("准备生成最终回答…")
         messages = state["messages"][:]
         last_message = state["messages"][-1]
         private_info = state["private_info"]
