@@ -1385,6 +1385,7 @@ def create_gaokao_agent(
             windowed_messages = messages
 
         print("windowed_messages:", windowed_messages)
+        writer("正在调用LLM生成回答…")
         # 调用LLM生成回答
         with time_block("llm_call_agent"):
             agent_output = await agent.ainvoke(
