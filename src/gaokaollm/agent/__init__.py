@@ -737,6 +737,8 @@ def create_gaokao_agent(
         writer("正在检索相关信息以优化回答…")
         print('designed retriever using redis keywords')
         db_manager = DatabaseManager()
+
+        user_input = state["messages"][-1].content
         
         private_info = state["private_info"]
         # 使用 RedisAccessor 来获取 Redis 中存储的关键词
@@ -809,8 +811,10 @@ def create_gaokao_agent(
                 
             if query_text_list is None or len(query_text_list) == 0:
                 # 当查询文本为空时，跳过重排序直接使用原始结果
-                print("查询文本为空，备用搜索跳过重排序")
-                final_results = overall_results[:9]  # 直接取前9个结果
+                print("查询文本为空，使用用户原始输入进行重排序")
+                reranker = CustomReranker()
+                rerank_results = reranker.rerank(user_input, overall_results, top_k=9)
+                final_results = [r for r, _ in rerank_results]
             else:
                 # 有查询文本时进行重排序
                 query_text = " ".join([text for text, _ in query_text_list])
@@ -840,9 +844,9 @@ def create_gaokao_agent(
             items = retriever_dict.get(seg, [])
             
             if query_text_list is None or len(query_text_list) == 0:
-                # 当查询文本为空时，跳过重排序直接使用原始结果
-                print(f"查询文本为空，跳过{seg}的重排序")
-                rerank_dict[seg] = [(item, 1.0) for item in items]  # 保持一致的格式
+                print(f"查询文本为空，使用用户原始输入进行{seg}重排序")
+                reranker = CustomReranker()
+                rerank_dict[seg] = reranker.rerank(user_input, items, top_k=5)
             else:
                 # 有查询文本时进行重排序
                 query_text = " ".join([text for text, _ in query_text_list])
