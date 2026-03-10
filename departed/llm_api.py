@@ -3,9 +3,9 @@ import time
 import requests
 import json
 
-API_KEY = "6gDKOsSFkaZ81kpdRJihrJcd"
-SECRET_KEY = "kRGamS1X4AnueAh7xbUqU15fWdlzCr1B"
-URL = "https://aip.baidubce.com/rpc/2.0/ai_custom/v1/wenxinworkshop/chat/ernie-speed-128k?access_token="
+API_KEY = ""
+SECRET_KEY = ""
+URL = ""
 def llm_api(user_input):
     url = URL + get_access_token()
 
