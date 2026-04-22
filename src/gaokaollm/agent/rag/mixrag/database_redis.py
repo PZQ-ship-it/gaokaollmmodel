@@ -7,6 +7,7 @@ from functools import partial
 import traceback
 import os
 import sys
+import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 
 from src.gaokaollm.agent.config.settings import REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
@@ -18,6 +19,20 @@ logger = logging.getLogger(__name__)
 
 embedding_executor = ThreadPoolExecutor(max_workers=2)
 
+
+def _get_embeddings_v2_key(user_key: str) -> str:
+    return f"{user_key}:emb:v2"
+
+
+def _encode_vector_to_f32_bytes(vector) -> bytes:
+    return np.asarray(vector, dtype=np.float32).tobytes(order="C")
+
+
+def _decode_vector_from_f32_bytes(vector_bytes: bytes):
+    if not vector_bytes:
+        return []
+    return np.frombuffer(vector_bytes, dtype=np.float32).tolist()
+
 def worker_calculate_embeddings(uid, tasks):
     """后台工作进程，计算嵌入向量并存入用户Redis键"""
     try:  
@@ -25,6 +40,10 @@ def worker_calculate_embeddings(uid, tasks):
         r_text = redis.StrictRedis(
             host=REDIS_HOST, port=REDIS_PORT, password=REDIS_PASSWORD, 
             decode_responses=True  # 文本模式
+        )
+        r_bin = redis.StrictRedis(
+            host=REDIS_HOST, port=REDIS_PORT, password=REDIS_PASSWORD,
+            decode_responses=False  # 二进制模式
         )
         
         print(f"[Worker] 进程启动: UID={uid}, 任务数={len(tasks)}, PID={os.getpid()}")
@@ -42,6 +61,7 @@ def worker_calculate_embeddings(uid, tasks):
             
             # 获取用户Redis键
             user_key = f"llm:generate:user:msg:{uid}"
+            embeddings_v2_key = _get_embeddings_v2_key(user_key)
             
             # 使用共享的CustomEmbeddings实例
             embeddings = CustomEmbeddings()
@@ -83,14 +103,41 @@ def worker_calculate_embeddings(uid, tasks):
             # 将所有嵌入向量作为JSON字符串存储到用户键中的'embeddings'字段
             if all_embeddings:
                 embeddings_json = json.dumps(all_embeddings)
-                r_text.hset(user_key, "embeddings", embeddings_json)
+
+                # 新结构（v2）：二进制向量 + 分字段存储，使用 pipeline 批量写
+                v2_mapping = {
+                    b"format": b"f32le-v1",
+                    b"count": str(len(all_embeddings)).encode("utf-8")
+                }
+                for idx, item in enumerate(all_embeddings):
+                    idx_bytes = str(idx).encode("utf-8")
+                    text_value = str(item.get("text", "")).encode("utf-8")
+                    weight_value = str(item.get("weight", 0)).encode("utf-8")
+                    vector_bytes = _encode_vector_to_f32_bytes(item.get("vector", []))
+
+                    v2_mapping[b"t:" + idx_bytes] = text_value
+                    v2_mapping[b"w:" + idx_bytes] = weight_value
+                    v2_mapping[b"v:" + idx_bytes] = vector_bytes
+
+                pipe_bin = r_bin.pipeline(transaction=False)
+                pipe_bin.delete(embeddings_v2_key)
+                pipe_bin.hset(embeddings_v2_key, mapping=v2_mapping)
+                pipe_bin.execute()
+
+                # 旧结构（legacy）：继续保留，确保兼容（双写）
+                pipe_text = r_text.pipeline(transaction=False)
+                pipe_text.hset(user_key, "embeddings", embeddings_json)
                 
                 # 更新状态
-                r_text.hset(f"{uid}_embedding_status", "status", "completed")
-                r_text.hset(f"{uid}_embedding_status", "message", f"Completed {success_count}/{len(tasks)} tasks")
-                r_text.hset(f"{uid}_embedding_status", "count", str(success_count))
+                pipe_text.hset(f"{uid}_embedding_status", mapping={
+                    "status": "completed",
+                    "message": f"Completed {success_count}/{len(tasks)} tasks",
+                    "count": str(success_count)
+                })
+                pipe_text.execute()
                 print(f"[Worker] {uid} 完成所有任务: {success_count}/{len(tasks)} 个向量成功")
             else:
+                r_bin.delete(embeddings_v2_key)
                 r_text.hset(f"{uid}_embedding_status", "status", "failed")
                 r_text.hset(f"{uid}_embedding_status", "message", "No vectors stored")
                 print(f"[Worker] {uid} 任务失败: 未存储任何向量")
@@ -294,8 +341,35 @@ class RedisAccessor:
         try:
             # 获取用户键
             key = self.redis_db.generate_key(self.uid)
+            embeddings_v2_key = _get_embeddings_v2_key(key)
+
+            # 优先读取新结构（v2）
+            v2_payload = self.r.hgetall(embeddings_v2_key)
+            if v2_payload:
+                try:
+                    count_raw = v2_payload.get(b"count", b"0")
+                    count = int(count_raw.decode("utf-8"))
+                    for idx in range(count):
+                        idx_b = str(idx).encode("utf-8")
+                        text_raw = v2_payload.get(b"t:" + idx_b)
+                        weight_raw = v2_payload.get(b"w:" + idx_b)
+                        vector_raw = v2_payload.get(b"v:" + idx_b)
+
+                        if text_raw is None or weight_raw is None or vector_raw is None:
+                            continue
+
+                        text = text_raw.decode("utf-8")
+                        weight = float(weight_raw.decode("utf-8"))
+                        vector = _decode_vector_from_f32_bytes(vector_raw)
+                        embeddings_data.append((text, weight, vector))
+
+                    if embeddings_data:
+                        print(f"[GetEmbed] 用户 {self.uid} 成功从v2获取 {len(embeddings_data)} 个向量")
+                        return embeddings_data
+                except Exception as v2_err:
+                    print(f"[GetEmbed] 用户 {self.uid} v2解码失败，回退legacy: {v2_err}")
             
-            # 获取embeddings字段
+            # 回退读取旧结构（legacy JSON）
             embeddings_json = self.r_text.hget(key, "embeddings")
             
             if not embeddings_json:
@@ -325,6 +399,7 @@ class RedisAccessor:
         # 清除用户键中的embeddings字段
         key = self.redis_db.generate_key(self.uid)
         self.r_text.hdel(key, "embeddings")
+        self.r.delete(_get_embeddings_v2_key(key))
         
         # 清除状态键
         self.r_text.delete(f"{self.uid}_embedding_status")
