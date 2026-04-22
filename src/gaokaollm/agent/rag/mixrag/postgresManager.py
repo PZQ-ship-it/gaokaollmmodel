@@ -6,7 +6,15 @@ import json
 import random
 import traceback
 import logging
+import importlib
+from typing import Any
 import numpy as np
+
+torch: Any = None
+try:
+    torch = importlib.import_module("torch")
+except Exception:
+    torch = None
 
 from src.gaokaollm.utils.tools import province_name_dict, province_id_dict,postgres_column_translation,validate_subjects 
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
@@ -73,17 +81,9 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0, r[1]) for r in results]
             else:
-                try:
-                    for r in results:
-                        total_sim = sum(np.dot(np.array(query_vector), np.array(r[1])) * weight / 
-                                      (np.linalg.norm(np.array(query_vector)) * np.linalg.norm(np.array(r[1]))) 
-                                      for query_vector, weight in query_vectors)
-                        scored_results.append((r[0], total_sim, r[1]))
-                except ImportError:
-                    for r in results:
-                        total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight 
-                                       for query_vector, weight in query_vectors)
-                        scored_results.append((r[0], total_sim, r[1]))
+                row_vectors = [r[1] for r in results]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, query_vectors)
+                scored_results = [(r[0], float(scores[i]), r[1]) for i, r in enumerate(results)]
         
         # 计时：结果分类和排序
         with time_block("search_with_filters_categorize_sort"):
@@ -165,9 +165,9 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0) for r in results]
             else:
-                for r in results:
-                    total_sim = sum(self._cosine_similarity(query_vector, r[1]) * weight for query_vector, weight in query_vectors)
-                    scored_results.append((r[0], total_sim))
+                row_vectors = [r[1] for r in results]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, query_vectors)
+                scored_results = [(r[0], float(scores[i])) for i, r in enumerate(results)]
         
         # 计时：结果排序和格式化
         with time_block("search_without_segmentation_sort_format"):
@@ -218,25 +218,9 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0, r[1]) for r in results]
             else:
-                try:
-                    # 注意这里直接使用预计算好的向量和权重
-                    for r in results:
-                        total_sim = 0
-                        for vector, weight in vectorized_query_texts:
-                            # 使用numpy优化向量计算
-                            vec1_np = np.array(vector)
-                            vec2_np = np.array(r[1])
-                            dot_product = np.dot(vec1_np, vec2_np)
-                            magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
-                            similarity = float(dot_product / magnitude) if magnitude else 0
-                            total_sim += similarity * weight
-                        scored_results.append((r[0], total_sim, r[1]))
-                except ImportError:
-                    # 兼容性保留原始实现
-                    for r in results:
-                        total_sim = sum(self._cosine_similarity(vector, r[1]) * weight 
-                                       for vector, weight in vectorized_query_texts)
-                        scored_results.append((r[0], total_sim, r[1]))
+                row_vectors = [r[1] for r in results]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
+                scored_results = [(r[0], float(scores[i]), r[1]) for i, r in enumerate(results)]
         
         # 剩余代码与原函数相同：分类、排序和格式化
         with time_block("search_with_filters_categorize_sort"):
@@ -310,24 +294,9 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0) for r in results]
             else:
-                # 使用numpy优化批量向量计算
-                try:
-                    for r in results:
-                        total_sim = 0
-                        for vector, weight in vectorized_query_texts:
-                            # 使用numpy优化向量计算
-                            vec1_np = np.array(vector)
-                            vec2_np = np.array(r[1])
-                            dot_product = np.dot(vec1_np, vec2_np)
-                            magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
-                            similarity = float(dot_product / magnitude) if magnitude else 0
-                            total_sim += similarity * weight
-                        scored_results.append((r[0], total_sim))
-                except ImportError:
-                    for r in results:
-                        total_sim = sum(self._cosine_similarity(vector, r[1]) * weight 
-                                       for vector, weight in vectorized_query_texts)
-                        scored_results.append((r[0], total_sim))
+                row_vectors = [r[1] for r in results]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
+                scored_results = [(r[0], float(scores[i])) for i, r in enumerate(results)]
         
         # 计时：结果排序和格式化
         with time_block("search_without_segmentation_sort_format"):
@@ -353,6 +322,77 @@ class DatabaseManager:
         dot_product = sum(p*q for p, q in zip(vec1, vec2))
         magnitude = (sum(v*v for v in vec1) * sum(w*w for w in vec2)) ** 0.5
         return dot_product / magnitude if magnitude else 0
+
+    def _batch_weighted_cosine_similarity(self, row_vectors, query_vector_pairs):
+        """批量计算加权余弦相似度：优先使用 GPU(torch.cuda)，失败后回退 CPU 向量化。"""
+        row_count = len(row_vectors)
+        if row_count == 0:
+            return np.array([], dtype=np.float32)
+        if not query_vector_pairs:
+            return np.zeros(row_count, dtype=np.float32)
+
+        query_vectors = []
+        query_weights = []
+        for vector, weight in query_vector_pairs:
+            vec = np.asarray(vector, dtype=np.float32).reshape(-1)
+            if vec.size == 0:
+                continue
+            query_vectors.append(vec)
+            query_weights.append(float(weight))
+
+        if not query_vectors:
+            return np.zeros(row_count, dtype=np.float32)
+
+        dim = query_vectors[0].shape[0]
+
+        valid_indices = []
+        valid_rows = []
+        for idx, vector in enumerate(row_vectors):
+            vec = np.asarray(vector, dtype=np.float32).reshape(-1)
+            if vec.size != dim or vec.size == 0:
+                continue
+            valid_indices.append(idx)
+            valid_rows.append(vec)
+
+        scores = np.zeros(row_count, dtype=np.float32)
+        if not valid_rows:
+            return scores
+
+        row_matrix = np.stack(valid_rows, axis=0)
+        query_matrix = np.stack(query_vectors, axis=0)
+        weight_vector = np.asarray(query_weights, dtype=np.float32)
+
+        scores_valid = None
+        if torch is not None and torch.cuda.is_available():
+            try:
+                with torch.no_grad():
+                    row_tensor = torch.from_numpy(row_matrix).to("cuda", non_blocking=True)
+                    query_tensor = torch.from_numpy(query_matrix).to("cuda", non_blocking=True)
+                    weight_tensor = torch.from_numpy(weight_vector).to("cuda", non_blocking=True)
+
+                    row_tensor = row_tensor / torch.clamp(torch.linalg.norm(row_tensor, dim=1, keepdim=True), min=1e-12)
+                    query_tensor = query_tensor / torch.clamp(torch.linalg.norm(query_tensor, dim=1, keepdim=True), min=1e-12)
+
+                    similarity_matrix = row_tensor @ query_tensor.T
+                    scores_valid = (similarity_matrix @ weight_tensor).float().cpu().numpy()
+            except Exception as gpu_error:
+                logger.warning(f"GPU批量相似度计算失败，回退CPU向量化: {gpu_error}")
+
+        if scores_valid is None:
+            row_norm = np.linalg.norm(row_matrix, axis=1, keepdims=True)
+            query_norm = np.linalg.norm(query_matrix, axis=1, keepdims=True)
+            row_norm[row_norm == 0] = 1e-12
+            query_norm[query_norm == 0] = 1e-12
+
+            normalized_row = row_matrix / row_norm
+            normalized_query = query_matrix / query_norm
+            similarity_matrix = normalized_row @ normalized_query.T
+            scores_valid = similarity_matrix @ weight_vector
+
+        for idx, score in zip(valid_indices, scores_valid):
+            scores[idx] = float(score)
+
+        return scores
 
     def _format_results(self, results):
         formatted_results = []
@@ -741,23 +781,10 @@ class DatabaseManager:
             if vectorized_query_texts and results:
                 # 转换向量格式
                 results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
-                scored_results = []
-                
-                for result in results_with_vectors:
-                    row, vector = result
-                    total_sim = 0
-                    
-                    # 使用预计算向量计算相似度
-                    for query_vector, weight in vectorized_query_texts:
-                        # 使用numpy优化向量计算
-                        vec1_np = np.array(query_vector)
-                        vec2_np = np.array(vector)
-                        dot_product = np.dot(vec1_np, vec2_np)
-                        magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
-                        similarity = float(dot_product / magnitude) if magnitude else 0
-                        total_sim += similarity * weight
-                        
-                    scored_results.append((row, total_sim))
+                rows = [row for row, _ in results_with_vectors]
+                row_vectors = [vector for _, vector in results_with_vectors]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
+                scored_results = [(row, float(scores[i])) for i, row in enumerate(rows)]
                 
                 # 按相似度排序
                 scored_results.sort(key=lambda x: x[1], reverse=True)
@@ -918,23 +945,10 @@ class DatabaseManager:
             if vectorized_query_texts and results:
                 # 转换向量格式
                 results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
-                scored_results = []
-                
-                for result in results_with_vectors:
-                    row, vector = result
-                    total_sim = 0
-                    
-                    # 使用预计算向量计算相似度
-                    for query_vector, weight in vectorized_query_texts:
-                        # 使用numpy优化向量计算
-                        vec1_np = np.array(query_vector)
-                        vec2_np = np.array(vector)
-                        dot_product = np.dot(vec1_np, vec2_np)
-                        magnitude = np.sqrt(np.sum(vec1_np**2) * np.sum(vec2_np**2))
-                        similarity = float(dot_product / magnitude) if magnitude else 0
-                        total_sim += similarity * weight
-                        
-                    scored_results.append((row, total_sim))
+                rows = [row for row, _ in results_with_vectors]
+                row_vectors = [vector for _, vector in results_with_vectors]
+                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
+                scored_results = [(row, float(scores[i])) for i, row in enumerate(rows)]
                 
                 # 按相似度排序
                 scored_results.sort(key=lambda x: x[1], reverse=True)
