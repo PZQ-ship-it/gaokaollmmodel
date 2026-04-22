@@ -6,15 +6,7 @@ import json
 import random
 import traceback
 import logging
-import importlib
-from typing import Any
 import numpy as np
-
-torch: Any = None
-try:
-    torch = importlib.import_module("torch")
-except Exception:
-    torch = None
 
 from src.gaokaollm.utils.tools import province_name_dict, province_id_dict,postgres_column_translation,validate_subjects 
 from src.gaokaollm.agent.config.settings import MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER,POSTGRES_PASSWORD,POSTGRES_HOST,POSTGRES_DB,POSTGRES_USER
@@ -46,24 +38,42 @@ class DatabaseManager:
             query_vectors = []
             if query_texts:
                 query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
+            fused_query_vector = self._merge_weighted_query_vectors(query_vectors)
+            candidate_limit = self._get_candidate_limit(top_k)
         
         # 计时：数据库查询执行
         with time_block("search_with_filters_db_query"):
-            query = """
-            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-                   admission_batch, level, double_first_class, college985, college211, 
-                   city_name, admission_province_id, vector_vector
-            FROM documents_new
-            WHERE year = %s AND admission_province_id = %s 
-            AND min_score BETWEEN %s - 25 AND %s + 15;
-            """
-            self.cur.execute(query, (year, province, score, score))
+            if fused_query_vector is not None:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id,
+                       (vector_vector <=> %s::vector) AS vector_distance
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s - 25 AND %s + 15
+                ORDER BY vector_distance
+                LIMIT %s;
+                """
+                self.cur.execute(query, (fused_query_vector, year, province, score, score, candidate_limit))
+            else:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s - 25 AND %s + 15;
+                """
+                self.cur.execute(query, (year, province, score, score))
             results = self.cur.fetchall()
         
-        # 计时：向量数据转换和科目过滤
+        # 计时：科目过滤
         with time_block("search_with_filters_data_filtering"):
-            # 转换向量列为浮点数组
-            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            if fused_query_vector is not None:
+                results = [(r[:-1], 1.0 - float(r[-1]) if r[-1] is not None else 0.0) for r in results]
+            else:
+                results = [(r, 0.0) for r in results]
             
             # 按科目信息过滤
             if subjects:
@@ -79,11 +89,9 @@ class DatabaseManager:
             scored_results = []
             if not query_vectors:
                 random.shuffle(results)
-                scored_results = [(r[0], 0, r[1]) for r in results]
+                scored_results = [(r[0], 0, None) for r in results]
             else:
-                row_vectors = [r[1] for r in results]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, query_vectors)
-                scored_results = [(r[0], float(scores[i]), r[1]) for i, r in enumerate(results)]
+                scored_results = [(r[0], float(r[1]), None) for r in results]
         
         # 计时：结果分类和排序
         with time_block("search_with_filters_categorize_sort"):
@@ -133,22 +141,40 @@ class DatabaseManager:
                 query_vectors = [(self.embeddings.embed_query(query_text), weight) for query_text, weight in query_texts]
             else:
                 query_vectors = []
+            fused_query_vector = self._merge_weighted_query_vectors(query_vectors)
+            candidate_limit = self._get_candidate_limit(top_k)
         
         # 计时：数据库查询执行
         with time_block("search_without_segmentation_db_query"):
-            query = f"""
-            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-                   admission_batch, level, double_first_class, college985, college211, 
-                   city_name, admission_province_id, vector_vector
-            FROM documents_new
-            WHERE year = %s AND admission_province_id = %s AND {query_condition};
-            """
-            self.cur.execute(query, (year, province, score))
+            if fused_query_vector is not None:
+                query = f"""
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id,
+                       (vector_vector <=> %s::vector) AS vector_distance
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s AND {query_condition}
+                ORDER BY vector_distance
+                LIMIT %s;
+                """
+                self.cur.execute(query, (fused_query_vector, year, province, score, candidate_limit))
+            else:
+                query = f"""
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s AND {query_condition};
+                """
+                self.cur.execute(query, (year, province, score))
             results = self.cur.fetchall()
         
-        # 计时：向量数据转换和科目过滤
+        # 计时：科目过滤
         with time_block("search_without_segmentation_data_filtering"):
-            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            if fused_query_vector is not None:
+                results = [(r[:-1], 1.0 - float(r[-1]) if r[-1] is not None else 0.0) for r in results]
+            else:
+                results = [(r, 0.0) for r in results]
         
             if subjects:
                 filtered = []
@@ -165,9 +191,7 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0) for r in results]
             else:
-                row_vectors = [r[1] for r in results]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, query_vectors)
-                scored_results = [(r[0], float(scores[i])) for i, r in enumerate(results)]
+                scored_results = [(r[0], float(r[1])) for r in results]
         
         # 计时：结果排序和格式化
         with time_block("search_without_segmentation_sort_format"):
@@ -183,24 +207,42 @@ class DatabaseManager:
         if vectorized_query_texts is None or vectorized_query_texts == []:
             print("警告：vectorized_query_texts 为空，只执行关键词过滤而不使用向量相似度")
             vectorized_query_texts = []
+        fused_query_vector = self._merge_weighted_query_vectors(vectorized_query_texts)
+        candidate_limit = self._get_candidate_limit(top_k)
         
         # 计时：数据库查询执行
         with time_block("search_with_filters_db_query"):
-            query = """
-            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-                   admission_batch, level, double_first_class, college985, college211, 
-                   city_name, admission_province_id, vector_vector
-            FROM documents_new
-            WHERE year = %s AND admission_province_id = %s 
-            AND min_score BETWEEN %s - 25 AND %s + 15;
-            """
-            self.cur.execute(query, (year, province, score, score))
+            if fused_query_vector is not None:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id,
+                       (vector_vector <=> %s::vector) AS vector_distance
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s - 25 AND %s + 15
+                ORDER BY vector_distance
+                LIMIT %s;
+                """
+                self.cur.execute(query, (fused_query_vector, year, province, score, score, candidate_limit))
+            else:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s - 25 AND %s + 15;
+                """
+                self.cur.execute(query, (year, province, score, score))
             results = self.cur.fetchall()
         
-        # 计时：向量数据转换和科目过滤
+        # 计时：科目过滤
         with time_block("search_with_filters_data_filtering"):
-            # 转换向量列为浮点数组
-            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            if fused_query_vector is not None:
+                results = [(r[:-1], 1.0 - float(r[-1]) if r[-1] is not None else 0.0) for r in results]
+            else:
+                results = [(r, 0.0) for r in results]
             
             # 按科目信息过滤
             if subjects:
@@ -216,11 +258,9 @@ class DatabaseManager:
             scored_results = []
             if not vectorized_query_texts:
                 random.shuffle(results)
-                scored_results = [(r[0], 0, r[1]) for r in results]
+                scored_results = [(r[0], 0, None) for r in results]
             else:
-                row_vectors = [r[1] for r in results]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
-                scored_results = [(r[0], float(scores[i]), r[1]) for i, r in enumerate(results)]
+                scored_results = [(r[0], float(r[1]), None) for r in results]
         
         # 剩余代码与原函数相同：分类、排序和格式化
         with time_block("search_with_filters_categorize_sort"):
@@ -260,24 +300,43 @@ class DatabaseManager:
             # 设置合理的分数范围限制
             min_score_limit = max(0, score - 30)  # 避免负数分数
             max_score_limit = score + 30  # 设置上限
+            fused_query_vector = self._merge_weighted_query_vectors(vectorized_query_texts)
+            candidate_limit = self._get_candidate_limit(top_k)
         
         # 计时：数据库查询执行
         with time_block("search_without_segmentation_db_query"):
-            query = """
-            SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements, 
-                   admission_batch, level, double_first_class, college985, college211, 
-                   city_name, admission_province_id, vector_vector
-            FROM documents_new
-            WHERE year = %s AND admission_province_id = %s 
-            AND min_score BETWEEN %s AND %s
-            LIMIT 1000;
-            """
-            self.cur.execute(query, (year, province, min_score_limit, max_score_limit))
+            if fused_query_vector is not None:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id,
+                       (vector_vector <=> %s::vector) AS vector_distance
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s AND %s
+                ORDER BY vector_distance
+                LIMIT %s;
+                """
+                self.cur.execute(query, (fused_query_vector, year, province, min_score_limit, max_score_limit, candidate_limit))
+            else:
+                query = """
+                SELECT year, province_id, university_name, major_name, min_score, min_rank, subject_requirements,
+                       admission_batch, level, double_first_class, college985, college211,
+                       city_name, admission_province_id
+                FROM documents_new
+                WHERE year = %s AND admission_province_id = %s
+                AND min_score BETWEEN %s AND %s
+                LIMIT 1000;
+                """
+                self.cur.execute(query, (year, province, min_score_limit, max_score_limit))
             results = self.cur.fetchall()
         
-        # 计时：向量数据转换和科目过滤
+        # 计时：科目过滤
         with time_block("search_without_segmentation_data_filtering"):
-            results = [(r[:-1], json.loads(r[-1])) for r in results]
+            if fused_query_vector is not None:
+                results = [(r[:-1], 1.0 - float(r[-1]) if r[-1] is not None else 0.0) for r in results]
+            else:
+                results = [(r, 0.0) for r in results]
         
             if subjects:
                 filtered = []
@@ -294,9 +353,7 @@ class DatabaseManager:
                 random.shuffle(results)
                 scored_results = [(r[0], 0) for r in results]
             else:
-                row_vectors = [r[1] for r in results]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
-                scored_results = [(r[0], float(scores[i])) for i, r in enumerate(results)]
+                scored_results = [(r[0], float(r[1])) for r in results]
         
         # 计时：结果排序和格式化
         with time_block("search_without_segmentation_sort_format"):
@@ -323,76 +380,37 @@ class DatabaseManager:
         magnitude = (sum(v*v for v in vec1) * sum(w*w for w in vec2)) ** 0.5
         return dot_product / magnitude if magnitude else 0
 
-    def _batch_weighted_cosine_similarity(self, row_vectors, query_vector_pairs):
-        """批量计算加权余弦相似度：优先使用 GPU(torch.cuda)，失败后回退 CPU 向量化。"""
-        row_count = len(row_vectors)
-        if row_count == 0:
-            return np.array([], dtype=np.float32)
+    def _merge_weighted_query_vectors(self, query_vector_pairs):
+        """将多查询向量按权重融合为单向量，以便使用 pgvector 原生索引排序。"""
         if not query_vector_pairs:
-            return np.zeros(row_count, dtype=np.float32)
+            return None
 
-        query_vectors = []
-        query_weights = []
+        merged = None
+        dim = None
         for vector, weight in query_vector_pairs:
             vec = np.asarray(vector, dtype=np.float32).reshape(-1)
             if vec.size == 0:
                 continue
-            query_vectors.append(vec)
-            query_weights.append(float(weight))
-
-        if not query_vectors:
-            return np.zeros(row_count, dtype=np.float32)
-
-        dim = query_vectors[0].shape[0]
-
-        valid_indices = []
-        valid_rows = []
-        for idx, vector in enumerate(row_vectors):
-            vec = np.asarray(vector, dtype=np.float32).reshape(-1)
-            if vec.size != dim or vec.size == 0:
+            if dim is None:
+                dim = vec.shape[0]
+                merged = np.zeros(dim, dtype=np.float32)
+            if vec.shape[0] != dim:
                 continue
-            valid_indices.append(idx)
-            valid_rows.append(vec)
 
-        scores = np.zeros(row_count, dtype=np.float32)
-        if not valid_rows:
-            return scores
+            norm = np.linalg.norm(vec)
+            if norm > 0:
+                merged += (vec / norm) * float(weight)
 
-        row_matrix = np.stack(valid_rows, axis=0)
-        query_matrix = np.stack(query_vectors, axis=0)
-        weight_vector = np.asarray(query_weights, dtype=np.float32)
+        if merged is None:
+            return None
 
-        scores_valid = None
-        if torch is not None and torch.cuda.is_available():
-            try:
-                with torch.no_grad():
-                    row_tensor = torch.from_numpy(row_matrix).to("cuda", non_blocking=True)
-                    query_tensor = torch.from_numpy(query_matrix).to("cuda", non_blocking=True)
-                    weight_tensor = torch.from_numpy(weight_vector).to("cuda", non_blocking=True)
+        merged_norm = np.linalg.norm(merged)
+        if merged_norm > 0:
+            merged = merged / merged_norm
+        return merged.tolist()
 
-                    row_tensor = row_tensor / torch.clamp(torch.linalg.norm(row_tensor, dim=1, keepdim=True), min=1e-12)
-                    query_tensor = query_tensor / torch.clamp(torch.linalg.norm(query_tensor, dim=1, keepdim=True), min=1e-12)
-
-                    similarity_matrix = row_tensor @ query_tensor.T
-                    scores_valid = (similarity_matrix @ weight_tensor).float().cpu().numpy()
-            except Exception as gpu_error:
-                logger.warning(f"GPU批量相似度计算失败，回退CPU向量化: {gpu_error}")
-
-        if scores_valid is None:
-            row_norm = np.linalg.norm(row_matrix, axis=1, keepdims=True)
-            query_norm = np.linalg.norm(query_matrix, axis=1, keepdims=True)
-            row_norm[row_norm == 0] = 1e-12
-            query_norm[query_norm == 0] = 1e-12
-
-            normalized_row = row_matrix / row_norm
-            normalized_query = query_matrix / query_norm
-            similarity_matrix = normalized_row @ normalized_query.T
-            scores_valid = similarity_matrix @ weight_vector
-
-        for idx, score in zip(valid_indices, scores_valid):
-            scores[idx] = float(score)
-
-        return scores
+    def _get_candidate_limit(self, top_k: int, multiplier: int = 30, min_limit: int = 300, max_limit: int = 5000) -> int:
+        return min(max(top_k * multiplier, min_limit), max_limit)
 
     def _format_results(self, results):
         formatted_results = []
@@ -687,26 +705,39 @@ class DatabaseManager:
             其他参数与原函数相同
         """
         try:
+            fused_query_vector = self._merge_weighted_query_vectors(vectorized_query_texts)
+            candidate_limit = self._get_candidate_limit(top_k, multiplier=20, min_limit=200)
+
             if type == 'university_scores':
-                init_query = """SELECT 
+                select_fields = """
                     university_name,
                     major_name,
                     year,
                     min_score,
                     min_rank,
                     admission_batch,
-                    admission_province_id,
-                    vector_vector
-                FROM documents_new"""
+                    admission_province_id
+                """
             elif type == 'subject_requirement':
-                init_query = """SELECT 
+                select_fields = """
                     university_name,
                     major_name,
                     year,
                     admission_province_id,
-                    subject_requirements,
-                    vector_vector
-                FROM documents_new"""
+                    subject_requirements
+                """
+
+            vector_distance_field = ", (vector_vector <=> %s::vector) AS vector_distance" if fused_query_vector is not None else ""
+            order_limit_clause = " ORDER BY vector_distance LIMIT %s" if fused_query_vector is not None else ""
+
+            def execute_with_optional_vector_order(where_clause: str, where_params: list):
+                query = f"SELECT {select_fields}{vector_distance_field} FROM documents_new WHERE {where_clause}{order_limit_clause}"
+                if fused_query_vector is not None:
+                    query_params = [fused_query_vector] + where_params + [candidate_limit]
+                else:
+                    query_params = where_params
+                self.cur.execute(query, query_params)
+                return self.cur.fetchall()
             
             # 基础查询条件
             conditions = ["1=1"]
@@ -746,14 +777,8 @@ class DatabaseManager:
                 conditions.append("admission_province_id = %s")
                 params.append(f"{province_name_dict[province]}")
             
-            # 构建基础查询
-            query = init_query + """
-                WHERE {}
-            """.format(" AND ".join(conditions))
-            
             # 执行基础查询
-            self.cur.execute(query, params)
-            results = self.cur.fetchall()
+            results = execute_with_optional_vector_order(" AND ".join(conditions), params)
             
             # 如果结果为空，尝试回退查询策略
             if not results:
@@ -761,36 +786,21 @@ class DatabaseManager:
                 if has_university:
                     uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
                     if uni_candidates:
-                        query = init_query + """
-                        WHERE ({})
-                        """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
-                        self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
-                        results = self.cur.fetchall()
+                        uni_where = "({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                        results = execute_with_optional_vector_order(uni_where, [f"%{u}%" for u in uni_candidates])
                 
                 # 策略2：如果仍然没有结果且提供了专业名称，只用专业名称查询
                 if not results and has_major:
                     major_candidates = [m.strip() for m in major.split(",") if m.strip()]
                     if major_candidates:
-                        query = init_query + """
-                        WHERE ({})
-                        """.format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
-                        self.cur.execute(query, [f"%{m}%" for m in major_candidates])
-                        results = self.cur.fetchall()
-            
-            # 使用预计算向量对结果进行排序
-            if vectorized_query_texts and results:
-                # 转换向量格式
-                results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
-                rows = [row for row, _ in results_with_vectors]
-                row_vectors = [vector for _, vector in results_with_vectors]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
-                scored_results = [(row, float(scores[i])) for i, row in enumerate(rows)]
-                
-                # 按相似度排序
-                scored_results.sort(key=lambda x: x[1], reverse=True)
-                results = [(row, []) for row, _ in scored_results]
-            else:
+                        major_where = "({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
+                        results = execute_with_optional_vector_order(major_where, [f"%{m}%" for m in major_candidates])
+
+            # 已由数据库排序，兼容统一结构
+            if fused_query_vector is not None and results:
                 results = [(result[:-1], []) for result in results]
+            else:
+                results = [(result, []) for result in results]
             
             # 对于选科要求查询，过滤掉包含"特招"的结果
             if type == 'subject_requirement':
@@ -860,8 +870,11 @@ class DatabaseManager:
             其他参数与原函数相同
         """
         try:
+            fused_query_vector = self._merge_weighted_query_vectors(vectorized_query_texts)
+            candidate_limit = self._get_candidate_limit(top_k, multiplier=20, min_limit=200)
+
             # 查询所有需要的字段
-            init_query = """SELECT 
+            select_fields = """
                 university_name,
                 major_name,
                 year,
@@ -869,9 +882,20 @@ class DatabaseManager:
                 min_rank,
                 admission_batch,
                 admission_province_id,
-                subject_requirements,
-                vector_vector
-            FROM documents_new"""
+                subject_requirements
+            """
+
+            vector_distance_field = ", (vector_vector <=> %s::vector) AS vector_distance" if fused_query_vector is not None else ""
+            order_limit_clause = " ORDER BY vector_distance LIMIT %s" if fused_query_vector is not None else ""
+
+            def execute_with_optional_vector_order(where_clause: str, where_params: list):
+                query = f"SELECT {select_fields}{vector_distance_field} FROM documents_new WHERE {where_clause}{order_limit_clause}"
+                if fused_query_vector is not None:
+                    query_params = [fused_query_vector] + where_params + [candidate_limit]
+                else:
+                    query_params = where_params
+                self.cur.execute(query, query_params)
+                return self.cur.fetchall()
             
             # 基础查询条件
             conditions = ["1=1"]
@@ -910,14 +934,8 @@ class DatabaseManager:
                 conditions.append("admission_province_id = %s")
                 params.append(f"{province_name_dict[province]}")
             
-            # 构建基础查询
-            query = init_query + """
-                WHERE {}
-            """.format(" AND ".join(conditions))
-            
             # 执行基础查询
-            self.cur.execute(query, params)
-            results = self.cur.fetchall()
+            results = execute_with_optional_vector_order(" AND ".join(conditions), params)
             
             # 如果结果为空，尝试回退查询策略
             if not results:
@@ -925,36 +943,21 @@ class DatabaseManager:
                 if has_university:
                     uni_candidates = [u.strip() for u in university.split(",") if u.strip()]
                     if uni_candidates:
-                        query = init_query + """
-                        WHERE ({})
-                        """.format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
-                        self.cur.execute(query, [f"%{u}%" for u in uni_candidates])
-                        results = self.cur.fetchall()
+                        uni_where = "({})".format(" OR ".join(["university_name LIKE %s" for _ in uni_candidates]))
+                        results = execute_with_optional_vector_order(uni_where, [f"%{u}%" for u in uni_candidates])
                 
                 # 策略2：如果仍然没有结果且提供了专业名称，只用专业名称查询
                 if not results and has_major:
                     major_candidates = [m.strip() for m in major.split(",") if m.strip()]
                     if major_candidates:
-                        query = init_query + """
-                        WHERE ({})
-                        """.format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
-                        self.cur.execute(query, [f"%{m}%" for m in major_candidates])
-                        results = self.cur.fetchall()
-            
-            # 使用预计算向量对结果进行排序
-            if vectorized_query_texts and results:
-                # 转换向量格式
-                results_with_vectors = [(result[:-1], json.loads(result[-1])) for result in results]
-                rows = [row for row, _ in results_with_vectors]
-                row_vectors = [vector for _, vector in results_with_vectors]
-                scores = self._batch_weighted_cosine_similarity(row_vectors, vectorized_query_texts)
-                scored_results = [(row, float(scores[i])) for i, row in enumerate(rows)]
-                
-                # 按相似度排序
-                scored_results.sort(key=lambda x: x[1], reverse=True)
-                results = [(row, []) for row, _ in scored_results]
-            else:
+                        major_where = "({})".format(" OR ".join(["major_name LIKE %s" for _ in major_candidates]))
+                        results = execute_with_optional_vector_order(major_where, [f"%{m}%" for m in major_candidates])
+
+            # 已由数据库排序，兼容统一结构
+            if fused_query_vector is not None and results:
                 results = [(result[:-1], []) for result in results]
+            else:
+                results = [(result, []) for result in results]
             
             # 过滤掉包含"特招"的结果
             filtered_results = []
